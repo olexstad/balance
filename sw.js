@@ -1,12 +1,13 @@
 // Офлайн-режим: застосунок відкривається з кешу миттєво, а в фоні підтягує свіжу версію
 // (вона застосується з наступного запуску).
-const CACHE = 'budget-v1';
+const CACHE = 'budget-v2';
 const ASSETS = [
   './',
   'index.html',
   'app.css',
   'app.js',
   'store.js',
+  'quick.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',

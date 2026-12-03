@@ -1,4 +1,5 @@
 import * as S from './store.js';
+import { parseQuick, buildIndex } from './quick.js';
 
 /* ---------- Утиліти ---------- */
 
@@ -633,7 +634,26 @@ function openTxForm(tx, preset = {}) {
       )
       .join('');
   const sugg = S.topTags(12);
+  const quick = tx
+    ? ''
+    : `<div class="quick">
+        <input name="quick" placeholder="кава 85 моно #робота" enterkeyhint="done" autocapitalize="off" spellcheck="false" aria-label="Швидке введення">
+        <div class="quick-preview" data-qp></div>
+        <details class="quick-help"><summary>Як писати</summary>
+          <p>Сума, на що, рахунок, #теги і дата — у будь-якому порядку. Решта слів стане коментарем.</p>
+          <ul>
+            <li><b>обід 230 моно</b> — витрата, категорія вгадається</li>
+            <li><b>таксі 180 вчора #робота</b> — дата: вчора, позавчора, 28.11</li>
+            <li><b>+45000 зп</b> — дохід (плюс перед сумою)</li>
+            <li><b>моно &gt; готівка 2000</b> — переказ</li>
+            <li><b>моно &gt; долари 20000 440</b> — обмін: скільки списано і зараховано</li>
+            <li><b>кава 5$</b>, <b>1,5к</b>, <b>230+40</b> — валюта, тисячі, сума кількох</li>
+          </ul>
+          <p>Рахунок впізнається за будь-яким словом назви або скороченням з налаштувань рахунку. Категорії вчаться з твоїх попередніх записів.</p>
+        </details>
+      </div>`;
   const body = `<form class="form" data-type="${t.type}" novalidate autocomplete="off">
+    ${quick}
     <div class="seg">${[
       ['expense', 'Витрата'],
       ['income', 'Дохід'],
@@ -684,6 +704,12 @@ function openTxForm(tx, preset = {}) {
     };
     f.addEventListener('change', sync);
     sync();
+
+    const syncTagChips = () => {
+      const tags = S.parseTags(f.elements.tags.value);
+      for (const b of f.querySelectorAll('[data-tag]')) b.classList.toggle('on', tags.includes(b.dataset.tag));
+    };
+    if (f.elements.quick) setupQuick(f, t, list, sync, syncTagChips);
 
     el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-tag]');
@@ -742,8 +768,69 @@ function openTxForm(tx, preset = {}) {
       toast(tx ? 'Збережено' : 'Додано');
     });
 
-    if (!tx) f.elements.amount.focus();
+    if (!tx) f.elements.quick.focus();
   });
+}
+
+/** Поле швидкого введення: кожен символ розбирається і заповнює форму нижче. */
+function setupQuick(f, base, list, sync, syncTagChips) {
+  const s = S.state;
+  const input = f.elements.quick;
+  const preview = $('[data-qp]', f);
+  const index = buildIndex(s.txs);
+  const accById = (id) => s.accounts.find((a) => a.id === id);
+  const setRadio = (name, value) => {
+    for (const r of f.querySelectorAll(`input[name="${name}"]`)) r.checked = r.value === value;
+  };
+
+  const draw = (r) => {
+    if (!input.value.trim()) {
+      preview.innerHTML = '<span class="muted">Напиши, як думаєш, — поля нижче заповняться самі</span>';
+      return;
+    }
+    const type = radio(f, 'type');
+    const from = accById(radio(f, 'accountId'));
+    const to = accById(radio(f, 'toAccountId'));
+    const cur = from?.currency ?? s.baseCurrency;
+    const sign = type === 'income' ? '+' : type === 'expense' ? '−' : '';
+    const cat = s.categories.find((c) => c.id === radio(f, 'cat-' + type));
+    const date = f.elements.date.value;
+    const parts = [
+      r.amount
+        ? `<b class="${type === 'income' ? 'pos' : type === 'expense' ? 'neg' : ''}">${sign}${fmt(r.amount, cur)}</b>`
+        : '<b class="warn">сума?</b>',
+      type === 'transfer'
+        ? esc(`⇄ ${from?.name ?? '?'} → ${to?.name ?? '?'}`) + (f.classList.contains('xcur') && r.toAmount ? ` (${fmt(r.toAmount, to.currency)})` : '')
+        : `${cat ? esc(`${cat.icon} ${cat.name}`) : '<span class="muted">без категорії</span>'} · ${esc(from?.name ?? '?')}`,
+      ...r.tags.map((x) => esc('#' + x)),
+      date && date !== S.today() ? esc(dayLabel(date)) : '',
+    ].filter(Boolean);
+    preview.innerHTML = parts.join(' · ');
+  };
+
+  const apply = () => {
+    const r = parseQuick(input.value, { accounts: list, categories: s.categories, index });
+    const type = r.type ?? base.type;
+    const from = r.accountId ?? base.accountId;
+    let to = r.toAccountId ?? base.toAccountId;
+    if (to === from) to = list.find((a) => a.id !== from)?.id ?? '';
+    setRadio('type', type);
+    setRadio('accountId', from);
+    setRadio('toAccountId', to);
+    setRadio('cat-expense', type === 'expense' ? r.categoryId : '');
+    setRadio('cat-income', type === 'income' ? r.categoryId : '');
+    f.elements.amount.value = r.amount ? S.centsToInput(r.amount) : '';
+    f.elements.toAmount.value = r.toAmount ? S.centsToInput(r.toAmount) : '';
+    f.elements.tags.value = r.tags.map((x) => '#' + x).join(' ');
+    f.elements.note.value = r.note;
+    f.elements.date.value = r.date ?? base.date;
+    sync();
+    syncTagChips();
+    draw(r);
+  };
+
+  input.addEventListener('input', apply);
+  draw({ amount: null, tags: [] });
 }
 
 function openAdjust(t) {
@@ -866,6 +953,9 @@ function openAccountForm(a) {
         <span class="muted small only-credit">Заборгованість по кредитці вводь з мінусом, напр. -3500</span></label>
       <label class="field only-credit"><span class="label">Кредитний ліміт</span>
         <input name="limit" inputmode="decimal" value="${a?.limit ? S.centsToInput(a.limit) : ''}" placeholder="0"></label>
+      <label class="field"><span class="label">Скорочення для швидкого введення</span>
+        <input name="aliases" value="${esc((a?.aliases ?? []).join(' '))}" placeholder="напр. пк чорна" autocapitalize="off">
+        <span class="muted small">Необов'язково: будь-яке слово з назви теж спрацює.</span></label>
       ${a ? `<label class="check"><input type="checkbox" name="archived" ${a.archived ? 'checked' : ''}> В архів (сховати з вибору рахунків)</label>` : ''}
       <div class="actions">
         ${a && !hasTx ? '<button type="button" class="btn danger" data-del>Видалити</button>' : ''}
@@ -891,12 +981,13 @@ function openAccountForm(a) {
         const limit = t === 'credit' && f.elements.limit.value.trim() ? S.parseAmount(f.elements.limit.value) : 0;
         if (Number.isNaN(limit)) return invalid(f.elements.limit, 'Не вдалося розібрати ліміт');
         const currency = f.elements.currency.value;
+        const aliases = S.parseTags(f.elements.aliases.value);
         commit((st) => {
           if (isNew) {
-            st.accounts.push({ id: S.uid(), name, type: t, currency, initial: newBal, limit, archived: false, created: Date.now() });
+            st.accounts.push({ id: S.uid(), name, type: t, currency, initial: newBal, limit, aliases, archived: false, created: Date.now() });
           } else {
             const x = st.accounts.find((y) => y.id === a.id);
-            Object.assign(x, { name, type: t, limit, archived: f.elements.archived.checked });
+            Object.assign(x, { name, type: t, limit, aliases, archived: f.elements.archived.checked });
             if (!hasTx) x.currency = currency;
             x.initial = (x.initial || 0) + (newBal - bal);
           }

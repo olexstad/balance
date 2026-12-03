@@ -404,4 +404,17 @@ details.card[open] summary { margin-bottom: 6px; }
 .form:not([data-type='transfer']) .label .only-transfer { display: none; }
 .form:not([data-acctype='credit']) span.only-credit { display: none; }
 
+/* Швидке введення */
+.quick { display: flex; flex-direction: column; gap: 6px; }
+.quick input[name='quick'] { font-size: 18px; padding: 12px 14px; background: var(--accent-soft); border-color: transparent; }
+.quick-preview { min-height: 20px; font-size: 13.5px; line-height: 1.4; }
+.quick-preview .warn { color: var(--neg); font-weight: 600; }
+.quick-help summary { font-size: 13px; color: var(--accent); font-weight: 600; cursor: pointer; list-style: none; }
+.quick-help summary::-webkit-details-marker { display: none; }
+.quick-help { font-size: 13.5px; color: var(--muted); }
+.quick-help p { margin: 6px 0; }
+.quick-help ul { margin: 4px 0; padding-left: 18px; }
+.quick-help li { margin: 3px 0; }
+.quick-help b { color: var(--text); font-weight: 600; }
+
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
