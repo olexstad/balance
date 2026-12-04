@@ -42,6 +42,7 @@ const DICTIONARY = {
   Зарплата: ['зарплат', 'зп', 'аванс', 'salary'],
   Фріланс: ['фріланс', 'upwork'],
   'Кешбек і відсотки': ['кешбек', 'кешбэк', 'відсотк', 'депозит'],
+  'Кредити й комісії': ['комісі', 'кредит', 'розстроч'],
 };
 
 /** Що зазвичай означають слова з коментарів: stem → Map(categoryId → кількість). */
@@ -109,7 +110,8 @@ function accountMatcher(accounts) {
 
 function categoryScore(w, c, index) {
   const name = norm(c.name);
-  if (name === w || name.split(/\s+/).includes(w)) return 100;
+  // Службові слова з назв («Дім і побут», «Кредити й комісії») категорію не визначають.
+  if (name === w || (w.length >= 3 && name.split(/\s+/).includes(w))) return 100;
   const learned = index?.get(stem(w))?.get(c.id);
   if (learned) return 50 + learned;
   // Довше ключове слово точніше: «водафон» → Зв'язок, а не «вода» → Комуналка.

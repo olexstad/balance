@@ -111,6 +111,14 @@ test('найбільше число — сума, решта в коментар
   assert.equal(r.note, '2 кави');
 });
 
+test('службові слова з назв категорій не спрацьовують', () => {
+  const cats = [...categories, cat('home', 'expense', 'Дім і побут'), cat('fees', 'expense', 'Кредити й комісії')];
+  const r = parseQuick('кава й тістечко 120', { accounts, categories: cats, today });
+  assert.equal(r.categoryId, 'cafe');
+  assert.equal(r.note, 'кава й тістечко');
+  assert.equal(parseQuick('комісія 50', { accounts, categories: cats, today }).categoryId, 'fees');
+});
+
 test('порожній і беззмістовний ввід', () => {
   assert.equal(p('').amount, null);
   const r = p('щось');

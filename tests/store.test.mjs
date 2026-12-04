@@ -1,0 +1,107 @@
+// Запуск: node --test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as S from '../store.js';
+
+function makeState() {
+  return S.migrate({
+    version: 1,
+    baseCurrency: 'UAH',
+    accounts: [{ id: 'mono', name: 'Моно', type: 'card', currency: 'UAH', initial: 100000 }],
+    categories: [
+      { id: 'tech', kind: 'expense', icon: '📱', name: 'Техніка' },
+      { id: 'other', kind: 'expense', icon: '📦', name: 'Інше' },
+    ],
+    txs: [],
+    debts: [{ id: 'phone', person: 'Телефон', dir: 'owe', kind: 'loan', currency: 'UAH' }],
+  });
+}
+
+test('міграція v2 додає категорію комісій перед «Інше» один раз', () => {
+  const s = makeState();
+  const fees = s.categories.filter((c) => c.role === 'fees');
+  assert.equal(fees.length, 1);
+  assert.equal(s.categories.at(-1).name, 'Інше');
+  assert.equal(s.version, 2);
+  assert.deepEqual(s.recurring, []);
+  S.migrate(s);
+  assert.equal(s.categories.filter((c) => c.role === 'fees').length, 1);
+});
+
+test('покупка частинами: витрата одразу, рахунок не змінюється, платежі зменшують кредит', () => {
+  const s = makeState();
+  const fee = S.feeCategoryId(s);
+  s.txs.push(
+    { id: 'p', type: 'expense', amount: 3000000, debtId: 'phone', accountId: '', categoryId: 'tech', date: '2026-12-03', tags: [] },
+    { id: 'pay1', type: 'debt', debtId: 'phone', debtAction: 'decrease', amount: 300000, fee: 8700, categoryId: fee, accountId: 'mono', date: '2026-12-03', tags: [] },
+    { id: 'pay2', type: 'debt', debtId: 'phone', debtAction: 'decrease', amount: 300000, fee: 8700, categoryId: fee, accountId: 'mono', date: '2027-01-03', tags: [] },
+  );
+  const info = S.debtInfo(s).phone;
+  assert.deepEqual(info, { balance: 2400000, total: 3000000, repaid: 600000, fees: 17400, payments: 2 });
+  assert.equal(S.balances(s).mono, 100000 - 2 * 308700, 'з рахунку списується тіло + комісія');
+
+  const dec = S.monthStats('2026-12', s);
+  assert.equal(dec.expense, 3000000 + 8700, 'ціна покупки + комісія, без тіла платежу');
+  assert.equal(dec.byCat.get('tech'), 3000000);
+  assert.equal(dec.byCat.get(fee), 8700);
+  assert.equal(dec.loanPaid, 308700);
+  assert.equal(dec.loanFees, 8700);
+  assert.equal(S.monthStats('2027-01', s).expense, 8700);
+});
+
+test('addPeriod тримає день місяця', () => {
+  assert.equal(S.addPeriod('2027-01-31', 'month', 31), '2027-02-28');
+  assert.equal(S.addPeriod('2027-02-28', 'month', 31), '2027-03-31');
+  assert.equal(S.addPeriod('2026-12-15', 'month'), '2027-01-15');
+  assert.equal(S.addPeriod('2026-12-29', 'week'), '2027-01-05');
+  assert.equal(S.addPeriod('2028-02-29', 'year', 29), '2029-02-28');
+});
+
+test('найближчі платежі: горизонт, прострочені, закриті кредити', () => {
+  const s = makeState();
+  s.txs.push({ id: 'p', type: 'expense', amount: 600000, debtId: 'phone', categoryId: 'tech', date: '2026-11-01', tags: [] });
+  s.recurring.push(
+    { id: 'net', type: 'expense', amount: 39900, accountId: 'mono', categoryId: 'other', freq: 'month', day: 10, next: '2026-12-10' },
+    { id: 'rent', type: 'expense', amount: 1500000, accountId: 'mono', categoryId: 'other', freq: 'month', day: 1, next: '2026-12-01' },
+    { id: 'far', type: 'expense', amount: 100, accountId: 'mono', freq: 'month', day: 25, next: '2026-12-25' },
+    { id: 'loan', type: 'debt', debtId: 'phone', amount: 400000, fee: 0, accountId: 'mono', freq: 'month', day: 5, next: '2026-12-05' },
+  );
+  const ids = (now) => S.dueRecurring(s, 7, now).map((r) => r.id);
+  assert.deepEqual(ids('2026-12-04'), ['rent', 'loan', 'net']);
+
+  // Останній платіж — лише залишок, і після нього кредит зникає з нагадувань.
+  s.txs.push(S.txFromRecurring(s.recurring[3], '2026-12-05', s));
+  const last = S.txFromRecurring(s.recurring[3], '2027-01-05', s);
+  assert.equal(last.amount, 200000);
+  s.txs.push(last);
+  assert.equal(S.debtInfo(s).phone.balance, 0);
+  assert.deepEqual(ids('2026-12-04'), ['rent', 'net']);
+});
+
+test('операція за шаблоном', () => {
+  const s = makeState();
+  const t = S.txFromRecurring(
+    { id: 'r', type: 'transfer', amount: 500000, accountId: 'mono', toAccountId: 'cash', note: 'на життя', tags: ['дім'] },
+    '2026-12-04',
+    s,
+  );
+  assert.equal(t.type, 'transfer');
+  assert.equal(t.toAccountId, 'cash');
+  assert.equal(t.recurringId, 'r');
+  assert.deepEqual(t.tags, ['дім']);
+  assert.equal(S.perMonth({ amount: 12000, freq: 'week' }), 52000);
+  assert.equal(S.perMonth({ amount: 400000, fee: 8700, freq: 'month' }), 408700);
+});
+
+test('гроші в кредит: рахунок і борг ростуть, у доходи не потрапляє', () => {
+  const s = makeState();
+  s.txs.push(
+    { id: 'in', type: 'debt', debtId: 'phone', debtAction: 'increase', amount: 2000000, accountId: 'mono', date: '2026-12-04', tags: [] },
+    { id: 'pay', type: 'debt', debtId: 'phone', debtAction: 'decrease', amount: 166700, fee: 43300, categoryId: S.feeCategoryId(s), accountId: 'mono', date: '2026-12-20', tags: [] },
+  );
+  assert.equal(S.balances(s).mono, 100000 + 2000000 - 210000);
+  assert.equal(S.debtInfo(s).phone.balance, 2000000 - 166700);
+  const st = S.monthStats('2026-12', s);
+  assert.equal(st.income, 0);
+  assert.equal(st.expense, 43300, 'у витратах лише відсотки');
+});

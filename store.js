@@ -28,6 +28,7 @@ const DEFAULT_CATEGORIES = [
   ['expense', '🧴', 'Дім і побут'],
   ['expense', '🚗', 'Авто'],
   ['expense', '✈️', 'Подорожі'],
+  ['expense', '🏦', 'Кредити й комісії', 'fees'],
   ['expense', '📦', 'Інше'],
   ['income', '💼', 'Зарплата'],
   ['income', '💻', 'Фріланс'],
@@ -87,27 +88,39 @@ export let state = null;
 
 function emptyState() {
   return {
-    version: 1,
+    version: 2,
     baseCurrency: 'UAH',
     rates: { ...DEFAULT_RATES },
     ratesDate: null,
     ratesFetched: null,
     accounts: [],
-    categories: DEFAULT_CATEGORIES.map(([kind, icon, name]) => ({ id: uid(), kind, icon, name })),
+    categories: DEFAULT_CATEGORIES.map(([kind, icon, name, role]) => ({ id: uid(), kind, icon, name, ...(role && { role }) })),
     txs: [],
     debts: [],
+    recurring: [],
     lastAccountId: null,
     lastBackup: null,
   };
 }
 
-function migrate(s) {
+export function migrate(s) {
   s.version ??= 1;
   s.accounts ??= [];
   s.categories ??= [];
   s.txs ??= [];
   s.debts ??= [];
+  s.recurring ??= [];
   s.baseCurrency ??= 'UAH';
+  if (s.version < 2) {
+    // v2: кредити — комісії й відсотки потрапляють у витрати окремою категорією.
+    if (!s.categories.some((c) => c.role === 'fees')) {
+      const cat = { id: uid(), kind: 'expense', icon: '🏦', name: 'Кредити й комісії', role: 'fees' };
+      const i = s.categories.findIndex((c) => c.kind === 'expense' && c.name === 'Інше');
+      if (i >= 0) s.categories.splice(i, 0, cat);
+      else s.categories.push(cat);
+    }
+    s.version = 2;
+  }
   s.rates = { ...DEFAULT_RATES, ...(s.rates || {}), UAH: 1 };
   return s;
 }
@@ -192,7 +205,8 @@ export function convert(cents, from, to = state.baseCurrency) {
 
 /* ---------- Розрахунки ---------- */
 
-export function debtActionLabel(dir, action) {
+export function debtActionLabel(dir, action, kind) {
+  if (kind === 'loan') return action === 'increase' ? 'Кредит' : 'Платіж';
   if (dir === 'lent') return action === 'increase' ? 'Дав у борг' : 'Мені повернули';
   return action === 'increase' ? 'Взяв у борг' : 'Я повернув';
 }
@@ -216,7 +230,9 @@ function txEffects(t, debtMap) {
     case 'debt': {
       const d = debtMap.get(t.debtId);
       if (!t.accountId || !d) return [];
-      return [[t.accountId, debtMoneyOut(d.dir, t.debtAction) ? -t.amount : t.amount]];
+      // У платежі по кредиту комісія списується разом із тілом.
+      const v = t.amount + (t.fee || 0);
+      return [[t.accountId, debtMoneyOut(d.dir, t.debtAction) ? -v : v]];
     }
     default:
       return [];
@@ -230,18 +246,35 @@ export function balances(s = state) {
   return b;
 }
 
-/** { [debtId]: { balance, total, repaid } } */
+/**
+ * { [debtId]: { balance, total, repaid, fees, payments } }
+ * Покупка частинами — це витрата з debtId: вона збільшує кредит, а не списує з рахунку.
+ */
 export function debtInfo(s = state) {
-  const info = Object.fromEntries(s.debts.map((d) => [d.id, { balance: 0, total: 0, repaid: 0 }]));
+  const info = Object.fromEntries(s.debts.map((d) => [d.id, { balance: 0, total: 0, repaid: 0, fees: 0, payments: 0 }]));
   for (const t of s.txs) {
-    if (t.type !== 'debt' || !info[t.debtId]) continue;
     const i = info[t.debtId];
-    if (t.debtAction === 'increase') i.total += t.amount;
-    else i.repaid += t.amount;
+    if (!i) continue;
+    if (t.type === 'expense' || (t.type === 'debt' && t.debtAction === 'increase')) i.total += t.amount;
+    else if (t.type === 'debt') {
+      i.repaid += t.amount;
+      i.fees += t.fee || 0;
+      i.payments++;
+    } else continue;
     i.balance = i.total - i.repaid;
   }
   return info;
 }
+
+/** Валюта операції: рахунку, а якщо його немає — боргу чи кредиту. */
+export function currencyOf(s = state) {
+  const accs = new Map(s.accounts.map((a) => [a.id, a.currency]));
+  const debts = new Map(s.debts.map((d) => [d.id, d.currency]));
+  return (t) => accs.get(t.accountId) ?? debts.get(t.debtId) ?? s.baseCurrency;
+}
+
+/** Скільки операція додає до витрат місяця (у її валюті). Платіж по кредиту — лише комісія. */
+export const expenseOf = (t) => (t.type === 'expense' ? t.amount : t.type === 'debt' ? t.fee || 0 : 0);
 
 export function netWorth() {
   const bal = balances();
@@ -259,13 +292,26 @@ export function netWorth() {
 }
 
 /** Витрати/доходи за місяць 'YYYY-MM' в основній валюті. */
-export function monthStats(month) {
-  const accs = new Map(state.accounts.map((a) => [a.id, a]));
-  const r = { expense: 0, income: 0, byCat: new Map(), incByCat: new Map(), byTag: new Map() };
+export function monthStats(month, s = state) {
+  const curOf = currencyOf(s);
+  const loans = new Set(s.debts.filter((d) => d.kind === 'loan').map((d) => d.id));
+  const r = { expense: 0, income: 0, byCat: new Map(), incByCat: new Map(), byTag: new Map(), loanPaid: 0, loanFees: 0 };
   const add = (map, k, v) => map.set(k, (map.get(k) || 0) + v);
-  for (const t of state.txs) {
-    if (!t.date.startsWith(month) || (t.type !== 'expense' && t.type !== 'income')) continue;
-    const v = convert(t.amount, accs.get(t.accountId)?.currency ?? state.baseCurrency);
+  const inBase = (v, t) => convert(v, curOf(t), s.baseCurrency);
+  for (const t of s.txs) {
+    if (!t.date.startsWith(month)) continue;
+    if (t.type === 'debt' && t.debtAction === 'decrease' && loans.has(t.debtId)) {
+      const fee = inBase(t.fee || 0, t);
+      r.loanPaid += inBase(t.amount, t) + fee;
+      r.loanFees += fee;
+      if (fee) {
+        r.expense += fee;
+        add(r.byCat, t.categoryId || '', fee);
+      }
+      continue;
+    }
+    if (t.type !== 'expense' && t.type !== 'income') continue;
+    const v = inBase(t.amount, t);
     if (t.type === 'expense') {
       r.expense += v;
       add(r.byCat, t.categoryId || '', v);
@@ -308,19 +354,79 @@ export function toCSV() {
   const debts = new Map(state.debts.map((d) => [d.id, d]));
   const TYPES = { expense: 'Витрата', income: 'Дохід', transfer: 'Переказ', adjust: 'Коригування' };
   const num = (c) => (c / 100).toFixed(2).replace('.', ',');
-  const rows = [['Дата', 'Тип', 'Сума', 'Валюта', 'Рахунок', 'На рахунок', 'Сума зарахування', 'Категорія', 'Теги', 'Коментар', 'Борг: особа']];
+  const curOf = currencyOf();
+  const rows = [['Дата', 'Тип', 'Сума', 'Валюта', 'Рахунок', 'На рахунок', 'Сума зарахування', 'Категорія', 'Теги', 'Коментар', 'Борг або кредит', 'Комісія']];
   for (const t of [...state.txs].sort((a, b) => a.date.localeCompare(b.date))) {
     const a = accs.get(t.accountId);
     const to = accs.get(t.toAccountId);
     const d = debts.get(t.debtId);
-    const type = t.type === 'debt' ? debtActionLabel(d?.dir, t.debtAction) : TYPES[t.type];
+    const type = t.type === 'debt' ? debtActionLabel(d?.dir, t.debtAction, d?.kind) : TYPES[t.type];
     const signed = t.type === 'expense' ? -t.amount : t.amount;
     rows.push([
-      t.date, type, num(signed), a?.currency ?? d?.currency ?? '', a?.name ?? '', to?.name ?? '',
+      t.date, type, num(signed), curOf(t), a?.name ?? '', to?.name ?? '',
       t.type === 'transfer' ? num(t.toAmount ?? t.amount) : '',
-      cats.get(t.categoryId)?.name ?? '', (t.tags || []).join(' '), t.note || '', d?.person ?? '',
+      cats.get(t.categoryId)?.name ?? '', (t.tags || []).join(' '), t.note || '', d?.person ?? '', t.fee ? num(t.fee) : '',
     ]);
   }
   const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
   return '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+}
+
+
+/* ---------- Регулярні платежі ---------- */
+
+export const FREQS = { month: 'Щомісяця', week: 'Щотижня', year: 'Щороку' };
+
+export function shiftDays(date, n) {
+  const [y, m, d] = date.split('-').map(Number);
+  return isoDate(new Date(y, m - 1, d + n));
+}
+
+/** Наступна дата: для місяця і року тримається «якорного» дня (31 → 28 лютого → 31 березня). */
+export function addPeriod(date, freq, day) {
+  const [y, m, d] = date.split('-').map(Number);
+  if (freq === 'week') return shiftDays(date, 7);
+  const first = freq === 'year' ? new Date(y + 1, m - 1, 1) : new Date(y, m, 1);
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return isoDate(new Date(first.getFullYear(), first.getMonth(), Math.min(day || d, last)));
+}
+
+export const feeCategoryId = (s = state) => s.categories.find((c) => c.role === 'fees')?.id ?? '';
+
+/** Чи діє шаблон: платежі закритого кредиту більше не нагадуються. */
+export function recurringActive(r, info) {
+  return !r.debtId || (info[r.debtId]?.balance ?? 0) > 0;
+}
+
+/** Що треба сплатити до дати `today + days` (разом із простроченим). */
+export function dueRecurring(s = state, days = 7, now = today()) {
+  const limit = shiftDays(now, days);
+  const info = debtInfo(s);
+  return s.recurring
+    .filter((r) => r.next && r.next <= limit && recurringActive(r, info))
+    .sort((a, b) => a.next.localeCompare(b.next));
+}
+
+/** Операція за шаблоном. Платіж по кредиту не перевищує залишку. */
+export function txFromRecurring(r, date, s = state) {
+  const t = { id: uid(), created: Date.now(), date, note: r.note || '', tags: [...(r.tags || [])], recurringId: r.id };
+  if (r.type === 'debt') {
+    const bal = debtInfo(s)[r.debtId]?.balance ?? 0;
+    return {
+      ...t, type: 'debt', debtId: r.debtId, debtAction: 'decrease', amount: Math.max(0, Math.min(r.amount, bal)),
+      fee: r.fee || 0, categoryId: feeCategoryId(s), accountId: r.accountId,
+    };
+  }
+  Object.assign(t, { type: r.type, amount: r.amount, accountId: r.accountId });
+  if (r.type === 'transfer') {
+    t.toAccountId = r.toAccountId;
+    if (r.toAmount) t.toAmount = r.toAmount;
+  } else t.categoryId = r.categoryId || '';
+  return t;
+}
+
+/** Сума шаблону в середньому за місяць (з комісією). */
+export function perMonth(r) {
+  const v = r.amount + (r.fee || 0);
+  return r.freq === 'week' ? Math.round((v * 52) / 12) : r.freq === 'year' ? Math.round(v / 12) : v;
 }

@@ -418,3 +418,15 @@ details.card[open] summary { margin-bottom: 6px; }
 .quick-help b { color: var(--text); font-weight: 600; }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Регулярні платежі й розстрочки */
+.row.rec { gap: 8px; }
+.row-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.icon-btn.ok { width: 36px; height: 36px; color: var(--pos); font-size: 17px; font-weight: 700; }
+/* Поля форми кредиту: клас m-<режим> показує елемент лише в цьому режимі. */
+.form[data-mode='purchase'] .m:not(.m-purchase),
+.form[data-mode='cash'] .m:not(.m-cash),
+.form[data-mode='existing'] .m:not(.m-existing) { display: none !important; }
+.acc-head .progress { max-width: 220px; margin: 2px auto 8px; }
+#toast.show.undo { pointer-events: auto; }
+.toast-undo { margin-left: 10px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; }
