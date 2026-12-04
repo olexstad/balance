@@ -233,7 +233,7 @@ export function debtActionLabel(dir, action, kind) {
 export const debtMoneyOut = (dir, action) => (dir === 'lent') === (action === 'increase');
 
 /** Як операція змінює баланси рахунків: [[accountId, delta], ...] */
-function txEffects(t, debtMap) {
+export function txEffects(t, debtMap) {
   switch (t.type) {
     case 'expense':
       return [[t.accountId, -t.amount]];

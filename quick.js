@@ -152,6 +152,27 @@ function categoryScore(w, c, index) {
 }
 
 /**
+ * Категорія для готового тексту (опис з банківської виписки).
+ * Твоя історія й точна назва категорії важать найбільше, далі — підказка банку (MCC), далі — словник.
+ */
+export function guessCategory(text, { kind = 'expense', categories = [], index = null, hintKey = null } = {}) {
+  const pool = categories.filter((c) => c.kind === kind);
+  let best = null;
+  for (const w of norm(String(text ?? '')).split(/[\s,.;:!?«»"()/*№#]+/)) {
+    if (!isWord(w)) continue;
+    for (const c of pool) {
+      const score = categoryScore(w, c, index);
+      if (score > (best?.score ?? 0)) best = { c, score };
+    }
+  }
+  if (best && best.score >= 50) return best.c.id;
+  const hinted = hintKey && pool.find((c) => c.key === hintKey);
+  if (hinted) return hinted.id;
+  if (best) return best.c.id;
+  return pool.find((c) => c.key === (kind === 'income' ? 'other-in' : 'other'))?.id ?? '';
+}
+
+/**
  * @returns {{type, amount, toAmount, accountId, toAccountId, categoryId, tags, note, date, currency}}
  *   null у полі означає «не вказано» — форма лишає своє значення.
  */

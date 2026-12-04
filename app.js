@@ -1,5 +1,6 @@
 import * as S from './store.js';
 import { parseQuick, buildIndex } from './quick.js';
+import * as M from './mono.js';
 // T — переклад (у файлі `t` — це зазвичай операція), tp — переклад із множиною.
 import { t as T, tp, lang, locale, LANGS, setLang } from './i18n.js';
 
@@ -314,7 +315,9 @@ function viewHome() {
     </section>
     ${due.length ? recurringCard(due) : ''}
     <section class="card">
-      <div class="card-head"><h3>${T('Рахунки')}</h3><button class="link" data-act="new-account">${T('+ Додати')}</button></div>
+      <div class="card-head"><h3>${T('Рахунки')}</h3><span class="head-links">${
+        monoReady() ? `<button class="link" data-act="mono-import">⇣ ${T('Моно')}</button>` : ''
+      }<button class="link" data-act="new-account">${T('+ Додати')}</button></span></div>
       <div class="list">${activeAccounts().map((a) => accountRow(a, bal[a.id])).join('')}</div>
     </section>
     <section class="card">
@@ -758,9 +761,12 @@ function viewSettings() {
       <p class="muted small">${s.ratesDate ? T('Курс НБУ на {date}', { date: esc(s.ratesDate) }) : T('Курси ще не завантажувались')}</p>
     </section>
     <section class="card">
-      <div class="card-head"><h3>${T('Рахунки')}</h3><button class="link" data-act="new-account">${T('+ Додати')}</button></div>
+      <div class="card-head"><h3>${T('Рахунки')}</h3><span class="head-links">${
+        monoReady() ? `<button class="link" data-act="mono-import">⇣ ${T('Моно')}</button>` : ''
+      }<button class="link" data-act="new-account">${T('+ Додати')}</button></span></div>
       <div class="list">${s.accounts.map((a) => accountRow(a, bal[a.id])).join('') || `<p class="muted small">${T('Рахунків ще немає')}</p>`}</div>
     </section>
+    ${monoSection()}
     <section class="card">
       <div class="card-head"><h3>${T('Категорії витрат')}</h3><button class="link" data-act="new-cat" data-kind="expense">${T('+ Додати')}</button></div>
       <div class="chips">${catChips('expense')}</div>
@@ -1257,6 +1263,7 @@ function openAccount(id) {
       <button class="btn" data-a="history"><b>☰</b>${T('Операції')}</button>
       <button class="btn" data-a="edit"><b>✎</b>${T('Змінити')}</button>
     </div>
+    ${monoReady() && Object.values(s.mono.links).includes(a.id) ? `<button class="btn block mt" data-a="mono">⇣ ${T('Імпорт з Монобанку')}</button>` : ''}
     ${
       recent.length
         ? `<div class="label mt">${T('Останні операції')}</div><div class="list">${recent.map((t) => txRow(t, m)).join('')}</div>`
@@ -1268,6 +1275,7 @@ function openAccount(id) {
         if (!act) return;
         if (['expense', 'income', 'transfer'].includes(act)) openTxForm(null, { type: act, accountId: id });
         else if (act === 'reconcile') openReconcile(a);
+        else if (act === 'mono') openMonoImport();
         else if (act === 'edit') openAccountForm(a);
         else if (act === 'history') {
           ui.filter = { ...EMPTY_FILTER, account: id };
@@ -1278,13 +1286,13 @@ function openAccount(id) {
   );
 }
 
-function openReconcile(a) {
+function openReconcile(a, actual) {
   const bal = S.balances()[a.id];
   openSheet(
     T('Звірити баланс'),
     `<form class="form" novalidate autocomplete="off">
       <p class="muted">${T('У застосунку зараз {sum}. Введи, скільки фактично на «{name}», і різниця запишеться як коригування.', { sum: `<b>${fmt(bal, a.currency)}</b>`, name: esc(a.name) })}</p>
-      <div class="amount-row"><input name="actual" class="amount" inputmode="decimal" value="${S.centsToInput(bal)}"><span class="cur">${esc(S.sym(a.currency))}</span></div>
+      <div class="amount-row"><input name="actual" class="amount" inputmode="decimal" value="${S.centsToInput(actual ?? bal)}"><span class="cur">${esc(S.sym(a.currency))}</span></div>
       <div class="actions"><button class="btn primary grow">${T('Зберегти')}</button></div>
     </form>`,
     (el) => {
@@ -1951,6 +1959,344 @@ function openCatForm(c, kind) {
   );
 }
 
+/* ---------- Монобанк ---------- */
+
+const monoReady = () => !!(M.getToken() && S.state.mono);
+const monoLinked = () => {
+  const m = S.state.mono;
+  return (m?.info || []).filter((x) => m.links?.[x.id] && S.state.accounts.some((a) => a.id === m.links[x.id]));
+};
+const unixDay = (iso) => Math.floor(parseDate(iso).getTime() / 1000);
+
+function monoSection() {
+  const m = S.state.mono;
+  if (!monoReady()) {
+    return `<section class="card">
+      <h3>${T('Монобанк')}</h3>
+      <p class="muted small">${T('Операції з карток і банок Монобанку можна завантажувати в бюджет автоматично, з категоріями.')}</p>
+      <button class="btn block" data-act="mono-connect">${T('Підключити Монобанк')}</button>
+    </section>`;
+  }
+  const accs = new Map(S.state.accounts.map((a) => [a.id, a]));
+  const linked = monoLinked();
+  return `<section class="card">
+    <h3>${T('Монобанк')}</h3>
+    ${m.client ? `<p class="muted small">${esc(m.client)}</p>` : ''}
+    <div class="list">${
+      linked
+        .map(
+          (x) => `<div class="row static"><span class="grow"><span class="title">${esc(x.name)} → ${esc(accs.get(m.links[x.id]).name)}</span>
+            <span class="sub">${m.last?.[x.id] ? T('Імпорт до {date}', { date: fmtDate(S.isoDate(new Date(m.last[x.id] * 1000))) }) : T('Ще не імпортувалось')}</span></span></div>`,
+        )
+        .join('') || `<p class="muted small">${T('Жодна картка не прив’язана до рахунку.')}</p>`
+    }</div>
+    <div class="btn-col">
+      <button class="btn primary" data-act="mono-import">⇣ ${T('Імпортувати операції')}</button>
+      <button class="btn" data-act="mono-links">${T('Картки й банки')}</button>
+      <button class="btn danger" data-act="mono-off">${T('Відключити')}</button>
+    </div>
+  </section>`;
+}
+
+function openMonoConnect() {
+  openSheet(
+    T('Підключити Монобанк'),
+    `<form class="form" novalidate autocomplete="off">
+      <ol class="steps">
+        <li>${T('Відкрий {link}. На телефоні натисни «Відкрити mono», підтверди вхід у застосунку банку й повернись у браузер. З комп’ютера — відскануй QR-код застосунком.', { link: '<a href="https://api.monobank.ua/" target="_blank" rel="noopener">api.monobank.ua</a>' })}</li>
+        <li>${T('Скопіюй токен (довгий рядок літер і цифр) і встав сюди.')}</li>
+      </ol>
+      <label class="field"><span class="label">${T('Токен')}</span>
+        <input name="token" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+      <p class="muted small">${T('Токен дає лише перегляд виписки й балансів — переказати гроші з ним не можна. Він зберігається тільки на цьому пристрої й не потрапляє в резервні копії.')}</p>
+      <div class="actions"><button class="btn primary grow">${T('Підключити')}</button></div>
+    </form>`,
+    (el) => {
+      const f = $('form', el);
+      f.elements.token.focus();
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const token = f.elements.token.value.trim();
+        if (!token) return invalid(f.elements.token, T('Встав токен'));
+        const btn = $('.btn.primary', f);
+        btn.disabled = true;
+        btn.textContent = T('Перевіряю…');
+        try {
+          const info = await M.clientInfo(token);
+          M.setToken(token);
+          await commit((st) => {
+            st.mono = { links: {}, last: {}, ignored: {}, ...st.mono, info: M.monoAccounts(info), infoAt: Date.now(), client: info.name || '' };
+          });
+          toast(T('Монобанк підключено'));
+          openMonoLinks();
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = T('Підключити');
+          invalid(f.elements.token, err.message);
+        }
+      });
+    },
+  );
+}
+
+function openMonoLinks() {
+  const s = S.state;
+  const m = s.mono;
+  const accs = activeAccounts();
+  const taken = new Set(Object.values(m.links));
+  // Що запропонувати: збережений вибір; для картки — рахунок «Моно» в тій самій валюті або новий; банки — не імпортувати.
+  const guess = (x) => {
+    if (x.id in m.links) return m.links[x.id] || '';
+    if (x.kind === 'jar') return '';
+    const own = accs.find((a) => a.currency === x.currency && !taken.has(a.id) && /моно|mono/i.test(a.name));
+    if (own) {
+      taken.add(own.id);
+      return own.id;
+    }
+    return 'new';
+  };
+  openSheet(
+    T('Картки й банки'),
+    `<form class="form" novalidate autocomplete="off">
+      <p class="muted small">${T('Обери, куди записувати операції з кожної картки й банки. «Новий рахунок» створиться з тим самим балансом, що в банку.')}</p>
+      ${m.info
+        .map((x) => {
+          const sel = guess(x);
+          return `<label class="field"><span class="label">${esc(x.name)} · ${fmt(x.balance, x.currency)}</span>
+            <select name="${esc(x.id)}">
+              <option value="" ${sel === '' ? 'selected' : ''}>${T('Не імпортувати')}</option>
+              <option value="new" ${sel === 'new' ? 'selected' : ''}>${T('Новий рахунок')}</option>
+              ${accs
+                .filter((a) => a.currency === x.currency)
+                .map((a) => `<option value="${a.id}" ${sel === a.id ? 'selected' : ''}>${esc(a.name)}</option>`)
+                .join('')}
+            </select></label>`;
+        })
+        .join('')}
+      <div class="actions"><button class="btn primary grow">${T('Зберегти')}</button></div>
+    </form>`,
+    (el) => {
+      const f = $('form', el);
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const choice = Object.fromEntries(m.info.map((x) => [x.id, f.elements[x.id].value]));
+        const picked = Object.values(choice).filter((v) => v && v !== 'new');
+        if (new Set(picked).size !== picked.length) return toast(T('Один рахунок не можна прив’язати до двох карток'));
+        await commit((st) => {
+          const links = {};
+          for (const x of st.mono.info) {
+            let id = choice[x.id];
+            if (id === 'new') {
+              id = S.uid();
+              const credit = x.kind === 'card' && x.creditLimit > 0;
+              st.accounts.push({
+                id, name: x.name.replace(/^🫙\s*/, ''), type: x.kind === 'jar' ? 'savings' : credit ? 'credit' : 'card',
+                currency: x.currency, initial: x.balance, limit: credit ? x.creditLimit : 0, aliases: [], archived: false, created: Date.now(), monoFresh: true,
+              });
+            }
+            links[x.id] = id;
+          }
+          st.mono.links = links;
+        });
+        if (monoLinked().length) openMonoImport();
+        else closeSheet();
+      });
+    },
+  );
+}
+
+function openMonoImport(start) {
+  if (!monoReady()) return openMonoConnect();
+  const linked = monoLinked();
+  if (!linked.length) return openMonoLinks();
+  const m = S.state.mono;
+  if (!start && linked.some((x) => !m.last?.[x.id])) {
+    const first = `${S.monthKey()}-01`;
+    return openSheet(
+      T('Імпорт з Монобанку'),
+      `<form class="form" novalidate autocomplete="off">
+        <label class="field"><span class="label">${T('Завантажити операції від')}</span>
+          <input type="date" name="start" value="${first}" max="${S.today()}"></label>
+        <p class="muted small">${T('Банк віддає виписку не частіше разу на хвилину і максимум за 31 день, тож кожен місяць кожної картки — ще хвилина очікування.')}</p>
+        <div class="actions"><button class="btn primary grow">${T('Завантажити')}</button></div>
+      </form>`,
+      (el) =>
+        $('form', el).addEventListener('submit', (e) => {
+          e.preventDefault();
+          openMonoImport(e.target.elements.start.value || first);
+        }),
+    );
+  }
+  runMonoImport(linked, start);
+}
+
+async function runMonoImport(linked, start) {
+  const token = M.getToken();
+  openSheet(
+    T('Імпорт з Монобанку'),
+    `<div class="mono-wait" data-mono><div class="spinner"></div><p data-msg>${T('Завантажую виписку…')}</p><p class="muted small" data-sub></p></div>`,
+  );
+  const box = $('[data-mono]', sheetRoot);
+  const ctrl = new AbortController();
+  let until = 0;
+  let step = '';
+  const tick = setInterval(() => {
+    if (!document.contains(box)) return ctrl.abort(); // шторку закрили — далі не вантажимо
+    const left = Math.ceil((until - Date.now()) / 1000);
+    $('[data-sub]', box).textContent = left > 0 ? `${step} ${T('Банк дозволяє один запит на хвилину — ще {n} с.', { n: left })}` : step;
+  }, 500);
+  const startSec = start ? unixDay(start) : 0;
+  const to = Math.floor(Date.now() / 1000);
+  try {
+    // Свіжі баланси й нові банки; якщо банк просить зачекати — обійдемось збереженими.
+    if (Date.now() - (S.state.mono.infoAt || 0) > 60_000) {
+      try {
+        const info = await M.clientInfo(token);
+        await commit((st) => Object.assign(st.mono, { info: M.monoAccounts(info), infoAt: Date.now() }));
+      } catch (e) {
+        if (e.status !== 429) throw e;
+      }
+    }
+    const list = monoLinked();
+    const jobs = list.map((x) => ({ id: x.id, from: M.fromFor(S.state.mono, x.id, startSec), to }));
+    const fetched = await M.fetchStatements(token, jobs, {
+      signal: ctrl.signal,
+      onWait: (sec, done, total) => {
+        until = Date.now() + sec * 1000;
+        step = T('Готово {done} з {total}.', { done, total });
+      },
+    });
+    clearInterval(tick);
+    if (ctrl.signal.aborted) return;
+    const rows = M.planImport(fetched, { state: S.state, links: S.state.mono.links, index: buildIndex(S.state.txs) });
+    openMonoReview(rows, { fetchedTo: to, accountsFetched: list.map((x) => x.id), balancesNow: M.bankBalances(fetched, list) });
+  } catch (e) {
+    clearInterval(tick);
+    if (ctrl.signal.aborted || !document.contains(box)) return;
+    const auth = e.status === 401 || e.status === 403;
+    box.innerHTML = `<p>${esc(T('Не вдалося завантажити виписку: {err}', { err: e.message }))}</p>
+      <div class="btn-col">${
+        auth
+          ? `<button class="btn primary" data-act="mono-connect">${T('Підключити заново')}</button>`
+          : `<button class="btn primary" data-act="mono-import">${T('Спробувати ще раз')}</button>`
+      }</div>`;
+  }
+}
+
+function openMonoReview(rows, ctx) {
+  const s = S.state;
+  const accs = new Map(s.accounts.map((a) => [a.id, a]));
+  const m = maps();
+  const finish = async () => {
+    const fresh = new Set(s.accounts.filter((a) => a.monoFresh).map((a) => a.id));
+    await commit((st) => M.applyImport(st, rows, { uid: S.uid, ...ctx }));
+    const added = rows.filter((r) => r.selected).length;
+    // Звірка з банком — для рахунків, що вже були в бюджеті.
+    const bal = S.balances();
+    const diffs = Object.entries(S.state.mono.links)
+      .filter(([id, accId]) => ctx.accountsFetched.includes(id) && ctx.balancesNow[id] != null && !fresh.has(accId))
+      .map(([id, accId]) => ({ a: accs.get(accId), bank: ctx.balancesNow[id], here: bal[accId] }))
+      .filter((x) => x.a && x.bank !== x.here);
+    if (!diffs.length) {
+      closeSheet();
+      return toast(added ? tp(added, 'Додано {n} операцію|Додано {n} операції|Додано {n} операцій') : T('Нових операцій немає'));
+    }
+    openSheet(
+      T('Звірка з банком'),
+      `<p class="muted">${added ? tp(added, 'Додано {n} операцію|Додано {n} операції|Додано {n} операцій') + '. ' : ''}${T('Баланс у бюджеті не збігається з банком:')}</p>
+      <div class="list">${diffs
+        .map(
+          (x) => `<div class="row static"><span class="grow"><span class="title">${esc(x.a.name)}</span>
+            <span class="sub">${T('у банку {bank}, тут {here}', { bank: fmt(x.bank, x.a.currency), here: fmt(x.here, x.a.currency) })}</span></span>
+            <button class="btn sm" data-rec="${x.a.id}" data-bank="${x.bank}">${T('Звірити')}</button></div>`,
+        )
+        .join('')}</div>
+      <p class="muted small">${T('Різниця буває, коли частину операцій до імпорту записано не так або не записано. «Звірити» додасть коригування на різницю.')}</p>`,
+      (el) =>
+        el.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-rec]');
+          if (b) openReconcile(S.state.accounts.find((a) => a.id === b.dataset.rec), +b.dataset.bank);
+        }),
+    );
+  };
+  if (!rows.length) return finish();
+
+  const catOptions = (kind, sel) =>
+    `<option value="">${T('Без категорії')}</option>` +
+    s.categories
+      .filter((c) => c.kind === kind)
+      .map((c) => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(`${c.icon || ''} ${catName(c)}`.trim())}</option>`)
+      .join('');
+  const dupText = (x) => x.note || catName(m.cat.get(x.categoryId)) || fmtDate(x.date);
+  const row = (r, i) => {
+    const a = accs.get(r.accountId);
+    const sign = r.type === 'expense' || r.type === 'debt' ? '−' : r.type === 'income' ? '+' : '';
+    const cls = r.type === 'expense' || r.type === 'debt' ? 'neg' : r.type === 'income' ? 'pos' : '';
+    const rec = r.recurringId && r.type !== 'debt' ? `<span class="sub">🔁 ${T('Регулярний платіж')}</span>` : '';
+    const sub = [
+      fmtShort(r.date),
+      r.type === 'transfer' ? `${a.name} → ${accs.get(r.toAccountId)?.name}` : a.name,
+      r.hold ? T('в обробці') : '',
+    ].filter(Boolean);
+    return `<div class="row imp ${r.selected ? '' : 'off'}" data-row="${i}">
+      <input type="checkbox" data-pick="${i}" ${r.selected ? 'checked' : ''} aria-label="${T('Імпортувати')}">
+      <span class="grow">
+        <span class="title">${esc(r.note || T(r.type === 'expense' ? 'Витрата' : r.type === 'income' ? 'Дохід' : 'Переказ'))}</span>
+        <span class="sub">${esc(sub.join(' · '))}</span>
+        ${r.dup ? `<span class="sub warn">${esc(T('схоже на записане: {name}', { name: dupText(r.dup) }))}</span>` : ''}
+        ${rec}
+        ${
+          r.type === 'transfer'
+            ? `<span class="sub">⇄ ${T('Переказ')}</span>`
+            : r.type === 'debt'
+              ? `<span class="sub">🏦 ${esc(T('Платіж по кредиту: {name}', { name: s.debts.find((d) => d.id === r.debtId)?.person ?? '' }))}</span>`
+              : `<select class="mini" data-cat="${i}">${catOptions(r.type, r.categoryId)}</select>`
+        }
+      </span>
+      <span class="amt ${cls}">${sign}${fmt(r.amount + (r.fee || 0), a.currency)}${r.fee ? `<small>${T('комісія {sum}', { sum: fmt(r.fee, a.currency) })}</small>` : ''}${r.toAmount != null ? `<small>${fmt(r.toAmount, accs.get(r.toAccountId).currency)}</small>` : ''}</span>
+    </div>`;
+  };
+  const dups = rows.filter((r) => r.dup).length;
+  openSheet(
+    tp(rows.length, '{n} нова операція|{n} нові операції|{n} нових операцій'),
+    `<form class="form" novalidate autocomplete="off">
+      ${dups ? `<p class="hint">${T('Позначки зняті з операцій, схожих на вже записані вручну. Якщо це різні операції — постав позначку.')}</p>` : ''}
+      <div class="list">${rows.map(row).join('')}</div>
+      <div class="actions"><button class="btn primary grow" data-save></button></div>
+    </form>`,
+    (el) => {
+      const f = $('form', el);
+      const btn = $('[data-save]', f);
+      const count = () => {
+        const n = rows.filter((r) => r.selected).length;
+        btn.textContent = n ? tp(n, 'Додати {n} операцію|Додати {n} операції|Додати {n} операцій') : T('Нічого не додавати');
+      };
+      count();
+      f.addEventListener('change', (e) => {
+        const p = e.target.dataset.pick;
+        const c = e.target.dataset.cat;
+        if (p != null) {
+          rows[p].selected = e.target.checked;
+          e.target.closest('.row').classList.toggle('off', !e.target.checked);
+          count();
+        } else if (c != null) {
+          rows[c].categoryId = e.target.value;
+          if (!rows[c].selected) {
+            rows[c].selected = true;
+            $(`[data-pick="${c}"]`, f).checked = true;
+            e.target.closest('.row').classList.remove('off');
+            count();
+          }
+        }
+      });
+      f.addEventListener('submit', (e) => {
+        e.preventDefault();
+        finish();
+      });
+    },
+  );
+}
+
 /* ---------- Дії ---------- */
 
 const findTx = (id) => S.state.txs.find((x) => x.id === id);
@@ -1987,6 +2333,14 @@ const ACTIONS = {
     render();
   },
   'new-debt': () => openDebtForm(),
+  'mono-connect': () => openMonoConnect(),
+  'mono-links': () => openMonoLinks(),
+  'mono-import': () => openMonoImport(),
+  'mono-off': () => {
+    if (!confirm(T('Відключити Монобанк? Токен буде видалено з пристрою, уже імпортовані операції залишаться.'))) return;
+    M.setToken('');
+    commit((st) => (st.mono = null));
+  },
   limits: () => openLimits(),
   'new-loan': () => (S.state.accounts.length ? openLoanForm() : (toast(T('Спочатку додай рахунок')), openAccountForm())),
   recurring: () => (S.state.accounts.length ? openRecurringList() : (toast(T('Спочатку додай рахунок')), openAccountForm())),

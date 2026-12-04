@@ -447,3 +447,18 @@ details.card[open] summary { margin-bottom: 6px; }
 .limit-field:first-child { border-top: 0; }
 .limit-field span { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .limit-field input { width: 120px; text-align: right; }
+
+/* Монобанк */
+.head-links { display: flex; gap: 10px; }
+.row.imp { align-items: flex-start; }
+.row.imp > input[type='checkbox'] { flex: none; margin-top: 2px; }
+.row.imp.off .grow, .row.imp.off .amt { opacity: 0.45; }
+.row.imp .grow { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sub.warn { color: var(--warn); white-space: normal; }
+select.mini { margin-top: 4px; padding: 5px 8px; font-size: 14px; border-radius: 9px; width: auto; max-width: 100%; }
+.btn.sm { padding: 6px 12px; font-size: 14px; flex: none; }
+.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.mono-wait { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 0 12px; text-align: center; }
+.mono-wait p { margin: 0; }
+.spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

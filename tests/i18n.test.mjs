@@ -7,9 +7,10 @@ import { tr } from '../i18n.js';
 
 // Рядки з кирилицею, які не показуються користувачу.
 const NOT_UI = new Set(['Курси НБУ']);
+const FILES = ['app.js', 'store.js', 'mono.js'];
 
 test('кожен український рядок інтерфейсу має англійський переклад', () => {
-  for (const file of ['app.js', 'store.js']) {
+  for (const file of FILES) {
     const { keys, leftovers } = scan(file);
     assert.deepEqual(leftovers, [], `${file}: текст у шаблоні без T()`);
     const missing = [...keys].filter((k) => !NOT_UI.has(k) && !(k in EN));
@@ -30,7 +31,7 @@ test('переклади узгоджені з ключами: параметр�
 });
 
 test('словник не тримає застарілих ключів', () => {
-  const used = new Set(['app.js', 'store.js'].flatMap((f) => [...scan(f).keys]));
+  const used = new Set(FILES.flatMap((f) => [...scan(f).keys]));
   assert.deepEqual(Object.keys(EN).filter((k) => !used.has(k)), []);
 });
 
