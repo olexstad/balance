@@ -430,3 +430,45 @@ export function perMonth(r) {
   const v = r.amount + (r.fee || 0);
   return r.freq === 'week' ? Math.round((v * 52) / 12) : r.freq === 'year' ? Math.round(v / 12) : v;
 }
+
+/* ---------- Ліміти на категорії ---------- */
+
+export function daysInMonth(month) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(y, m, 0).getDate();
+}
+
+/**
+ * Ліміти витрат за місяць (в основній валюті).
+ * status: ok | warn (90%+ або витрачаєш швидше, ніж минає місяць) | over.
+ * perDay — скільки можна витрачати на день до кінця місяця (лише для поточного).
+ */
+export function limitsFor(month, s = state, now = today()) {
+  const st = monthStats(month, s);
+  const days = daysInMonth(month);
+  const cur = now.slice(0, 7) === month;
+  const day = +now.slice(8);
+  const elapsed = cur ? day / days : month < now.slice(0, 7) ? 1 : 0;
+  return s.categories
+    .filter((c) => c.kind === 'expense' && c.limit > 0)
+    .map((c) => {
+      const spent = st.byCat.get(c.id) || 0;
+      const left = c.limit - spent;
+      const ratio = spent / c.limit;
+      const status = spent > c.limit ? 'over' : ratio >= 0.9 || (cur && ratio > elapsed + 0.15) ? 'warn' : 'ok';
+      const perDay = cur && left > 0 ? Math.floor(left / (days - day + 1)) : 0;
+      return { cat: c, limit: c.limit, spent, left, ratio, status, perDay, elapsed };
+    })
+    .sort((a, b) => b.ratio - a.ratio);
+}
+
+/** Середні витрати категорії за попередні `n` повних місяців — підказка для ліміту. */
+export function avgSpend(n = 3, s = state, now = today()) {
+  const [y, m] = now.split('-').map(Number);
+  const sum = new Map();
+  for (let i = 1; i <= n; i++) {
+    const st = monthStats(monthKey(new Date(y, m - 1 - i, 1)), s);
+    for (const [k, v] of st.byCat) sum.set(k, (sum.get(k) || 0) + v);
+  }
+  return new Map([...sum].map(([k, v]) => [k, Math.round(v / n)]));
+}

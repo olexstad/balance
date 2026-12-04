@@ -105,3 +105,31 @@ test('гроші в кредит: рахунок і борг ростуть, у 
   assert.equal(st.income, 0);
   assert.equal(st.expense, 43300, 'у витратах лише відсотки');
 });
+
+test('ліміти: витрачено, залишок, темп, перевищення', () => {
+  const s = makeState();
+  const food = { id: 'food', kind: 'expense', icon: '🛒', name: 'Продукти', limit: 1000000 };
+  const cafe = { id: 'cafe', kind: 'expense', icon: '🍽️', name: 'Кафе', limit: 300000 };
+  s.categories.push(food, cafe, { id: 'gym', kind: 'expense', name: 'Спорт' });
+  const exp = (id, categoryId, amount, date) => ({ id, type: 'expense', amount, categoryId, accountId: 'mono', date, tags: [] });
+  s.txs.push(exp('a', 'food', 200000, '2026-12-02'), exp('b', 'cafe', 350000, '2026-12-03'), exp('c', 'food', 900000, '2026-11-10'));
+
+  const l = S.limitsFor('2026-12', s, '2026-12-11');
+  assert.deepEqual(l.map((x) => x.cat.id), ['cafe', 'food'], 'спершу найбільш використані, без категорій без ліміту');
+  const [c, f] = l;
+  assert.equal(c.status, 'over');
+  assert.equal(c.left, -50000);
+  assert.equal(f.status, 'ok');
+  assert.equal(f.left, 800000);
+  assert.equal(f.perDay, Math.floor(800000 / 21), 'на день до кінця місяця, включно з сьогодні');
+
+  // Темп: 20% бюджету в перший день — забагато; на 2-й день ще в межах запасу (15%)
+  assert.equal(S.limitsFor('2026-12', s, '2026-12-01').find((x) => x.cat.id === 'food').status, 'warn');
+  assert.equal(S.limitsFor('2026-12', s, '2026-12-02').find((x) => x.cat.id === 'food').status, 'ok');
+  // минулий місяць: 90% — попередження, без «на день»
+  const nov = S.limitsFor('2026-11', s, '2026-12-11').find((x) => x.cat.id === 'food');
+  assert.equal(nov.status, 'warn');
+  assert.equal(nov.perDay, 0);
+
+  assert.equal(S.avgSpend(3, s, '2026-12-11').get('food'), 300000);
+});

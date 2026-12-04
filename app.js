@@ -317,7 +317,93 @@ function viewHome() {
       </div>
       ${catBars(top, st.expense, m.cat, month, 'Цього місяця витрат ще немає. Натисни «+», щоб додати.')}
     </section>
+    ${limitsCard(month, 4)}
     ${due.length ? '' : recurringCard(due)}`;
+}
+
+/* ---------- Ліміти ---------- */
+
+const wholeUnits = (c) => Math.floor(c / 100) * 100;
+
+function limitNote(x) {
+  const base = S.state.baseCurrency;
+  if (x.left < 0) return `перевищено на ${fmt(-x.left, base)}`;
+  const perDay = wholeUnits(x.perDay);
+  return `лишилось ${fmt(x.left, base)}` + (perDay ? ` · ≈ ${fmt(perDay, base)} на день` : '');
+}
+
+function limitRow(x, month) {
+  const base = S.state.baseCurrency;
+  const pace = x.elapsed > 0 && x.elapsed < 1 ? `<b class="pace" style="left:${(x.elapsed * 100).toFixed(1)}%"></b>` : '';
+  return `<button class="bar-row limit ${x.status}" data-act="filter-cat" data-id="${x.cat.id}" data-m="${month}">
+    <span class="bar-label"><span>${esc(`${x.cat.icon} ${x.cat.name}`)}</span>
+      <span>${fmt(x.spent, base)} <span class="muted">з ${fmt(x.limit, base)}</span></span></span>
+    <span class="bar"><i style="width:${Math.min(100, x.ratio * 100).toFixed(1)}%"></i>${pace}</span>
+    <span class="limit-note">${esc(limitNote(x))}</span>
+  </button>`;
+}
+
+/** Картка лімітів за місяць. На головній — кілька найбільш використаних, у звіті — усі. */
+function limitsCard(month, max = Infinity, { empty = false } = {}) {
+  const list = S.limitsFor(month);
+  if (!list.length) {
+    return empty
+      ? `<section class="card"><div class="card-head"><h3>Ліміти</h3><button class="link" data-act="limits">Задати</button></div>
+          <p class="muted small">Задай місячні ліміти для категорій — тут буде видно, скільки ще можна витратити і чи не забагато йде.</p></section>`
+      : '';
+  }
+  const shown = list.slice(0, max);
+  const over = list.filter((x) => x.status === 'over').length;
+  return `<section class="card">
+    <div class="card-head"><h3>Ліміти${over ? ` <span class="neg small">· перевищено ${over}</span>` : ''}</h3>
+      <button class="link" data-act="limits">Змінити</button></div>
+    <div class="bars">${shown.map((x) => limitRow(x, month)).join('')}</div>
+    ${list.length > shown.length ? `<button class="link" data-act="report-now">Усі ліміти (${list.length}) →</button>` : ''}
+  </section>`;
+}
+
+function openLimits() {
+  const s = S.state;
+  const base = s.baseCurrency;
+  const avg = S.avgSpend(3);
+  const cats = s.categories.filter((c) => c.kind === 'expense');
+  openSheet(
+    'Ліміти на місяць',
+    `<form class="form" novalidate autocomplete="off">
+      <p class="muted small">Скільки готовий витрачати на категорію щомісяця, у ${esc(S.sym(base))}. Порожнє поле — без ліміту.
+        Сіра підказка — скільки в середньому йшло за останні 3 місяці.</p>
+      <div class="limit-list">${cats
+        .map(
+          (c) => `<label class="limit-field"><span>${esc(c.icon)} ${esc(c.name)}</span>
+            <input name="l-${c.id}" inputmode="decimal" value="${S.centsToInput(c.limit)}"
+              placeholder="${avg.get(c.id) ? '≈ ' + esc(fmt(wholeUnits(avg.get(c.id)), base)) : '—'}"></label>`,
+        )
+        .join('')}</div>
+      <div class="actions"><button class="btn primary grow">Зберегти</button></div>
+    </form>`,
+    (el) => {
+      const f = $('form', el);
+      f.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const limits = new Map();
+        for (const c of cats) {
+          const inp = f.elements['l-' + c.id];
+          const v = inp.value.trim() ? S.parseAmount(inp.value) : 0;
+          if (Number.isNaN(v) || v < 0) return invalid(inp, `Не вдалося розібрати ліміт «${c.name}»`);
+          limits.set(c.id, v);
+        }
+        commit((st) => {
+          for (const c of st.categories) {
+            if (!limits.has(c.id)) continue;
+            if (limits.get(c.id)) c.limit = limits.get(c.id);
+            else delete c.limit;
+          }
+        });
+        closeSheet();
+        toast('Ліміти збережено');
+      });
+    },
+  );
 }
 
 /** Як показати шаблон регулярного платежу: іконка, назва, валюта, сума. */
@@ -590,6 +676,7 @@ function viewReports() {
             покупки частинами вже пораховані у витратах у день покупки.</p></section>`
         : ''
     }
+    ${limitsCard(ui.month, Infinity, { empty: true })}
     <section class="card"><h3>Витрати за категоріями</h3>
       ${catBars(sorted(st.byCat), st.expense, m.cat, ui.month, 'Витрат за цей місяць немає')}</section>
     ${
@@ -660,6 +747,7 @@ function viewSettings() {
     <section class="card">
       <div class="card-head"><h3>Категорії витрат</h3><button class="link" data-act="new-cat" data-kind="expense">+ Додати</button></div>
       <div class="chips">${catChips('expense')}</div>
+      <button class="btn block mt" data-act="limits">🎯 Ліміти на місяць</button>
       <div class="card-head mt"><h3>Категорії доходів</h3><button class="link" data-act="new-cat" data-kind="income">+ Додати</button></div>
       <div class="chips">${catChips('income')}</div>
     </section>
@@ -942,7 +1030,10 @@ function openTxForm(tx, preset = {}, opts = {}) {
         if (freq) st.recurring.push(template(S.addPeriod(rec.date, freq, +rec.date.slice(8))));
       });
       closeSheet();
-      toast(tx ? 'Збережено' : freq ? `Додано · далі ${S.FREQS[freq].toLowerCase()}` : 'Додано');
+      let msg = tx ? 'Збережено' : freq ? `Додано · далі ${S.FREQS[freq].toLowerCase()}` : 'Додано';
+      const lim = type === 'expense' && rec.categoryId && S.limitsFor(rec.date.slice(0, 7)).find((x) => x.cat.id === rec.categoryId);
+      if (lim) msg += ` · ${lim.cat.name}: ${limitNote({ ...lim, perDay: 0 })}`;
+      toast(msg);
     });
 
     f.elements.quick?.focus();
@@ -1869,6 +1960,7 @@ const ACTIONS = {
     render();
   },
   'new-debt': () => openDebtForm(),
+  limits: () => openLimits(),
   'new-loan': () => (S.state.accounts.length ? openLoanForm() : (toast('Спочатку додай рахунок'), openAccountForm())),
   recurring: () => (S.state.accounts.length ? openRecurringList() : (toast('Спочатку додай рахунок'), openAccountForm())),
   'pay-rec': (d) => {
