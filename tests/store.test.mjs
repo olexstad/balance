@@ -22,10 +22,34 @@ test('міграція v2 додає категорію комісій пере�
   const fees = s.categories.filter((c) => c.role === 'fees');
   assert.equal(fees.length, 1);
   assert.equal(s.categories.at(-1).name, 'Інше');
-  assert.equal(s.version, 2);
+  assert.equal(s.version, 3);
+  assert.equal(fees[0].key, 'fees');
   assert.deepEqual(s.recurring, []);
   S.migrate(s);
   assert.equal(s.categories.filter((c) => c.role === 'fees').length, 1);
+});
+
+test('міграція v3: ключі стандартних категорій за назвою і видом', () => {
+  const s = S.migrate({
+    version: 2,
+    accounts: [],
+    txs: [],
+    categories: [
+      { id: 'a', kind: 'expense', name: 'Подарунки' },
+      { id: 'b', kind: 'income', name: 'Подарунки' },
+      { id: 'c', kind: 'expense', name: 'Кава' },
+      { id: 'd', kind: 'income', name: 'Інше' },
+    ],
+  });
+  assert.deepEqual(s.categories.map((c) => c.key), ['gifts', 'gifts-in', undefined, 'other-in']);
+  assert.equal(S.catName(s.categories[0]), 'Подарунки');
+  assert.equal(S.catName({ key: 'food', name: 'Їжа' }), 'Їжа', 'перейменовану не перекладаємо');
+});
+
+test('parseAmount: кома десяткова, а з крапкою — розділювач тисяч', () => {
+  assert.equal(S.parseAmount('12,5'), 1250);
+  assert.equal(S.parseAmount('1,234.50'), 123450);
+  assert.equal(S.parseAmount('1 234,50'), 123450);
 });
 
 test('покупка частинами: витрата одразу, рахунок не змінюється, платежі зменшують кредит', () => {

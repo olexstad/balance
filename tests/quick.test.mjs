@@ -10,17 +10,17 @@ const accounts = [
   { id: 'pk', name: 'Приват кредитка', type: 'credit', currency: 'UAH', aliases: ['пк'] },
   { id: 'old', name: 'Стара', type: 'card', currency: 'UAH', archived: true },
 ];
-const cat = (id, kind, name) => ({ id, kind, name });
+const cat = (id, kind, name, key) => ({ id, kind, name, key });
 const categories = [
-  cat('food', 'expense', 'Продукти'),
-  cat('cafe', 'expense', 'Кафе'),
-  cat('taxi', 'expense', 'Транспорт'),
-  cat('util', 'expense', 'Комуналка'),
-  cat('phone', 'expense', "Зв'язок"),
-  cat('gift', 'expense', 'Подарунки'),
-  cat('other', 'expense', 'Інше'),
-  cat('salary', 'income', 'Зарплата'),
-  cat('gift-in', 'income', 'Подарунки'),
+  cat('food', 'expense', 'Продукти', 'food'),
+  cat('cafe', 'expense', 'Кафе', 'cafe'),
+  cat('taxi', 'expense', 'Транспорт', 'transport'),
+  cat('util', 'expense', 'Комуналка', 'utilities'),
+  cat('phone', 'expense', "Зв'язок", 'phone'),
+  cat('gift', 'expense', 'Подарунки', 'gifts'),
+  cat('other', 'expense', 'Інше', 'other'),
+  cat('salary', 'income', 'Зарплата', 'salary'),
+  cat('gift-in', 'income', 'Подарунки', 'gifts-in'),
 ];
 const today = '2026-12-03';
 const p = (text, extra = {}) => parseQuick(text, { accounts, categories, today, ...extra });
@@ -112,11 +112,14 @@ test('найбільше число — сума, решта в коментар
 });
 
 test('службові слова з назв категорій не спрацьовують', () => {
-  const cats = [...categories, cat('home', 'expense', 'Дім і побут'), cat('fees', 'expense', 'Кредити й комісії')];
+  const cats = [...categories, cat('home', 'expense', 'Дім і побут', 'home'), cat('fees', 'expense', 'Кредити й комісії', 'fees')];
   const r = parseQuick('кава й тістечко 120', { accounts, categories: cats, today });
   assert.equal(r.categoryId, 'cafe');
   assert.equal(r.note, 'кава й тістечко');
   assert.equal(parseQuick('комісія 50', { accounts, categories: cats, today }).categoryId, 'fees');
+  const en = parseQuick('bread and milk 120', { accounts, categories: cats, today });
+  assert.notEqual(en.categoryId, 'home', '«and» з «Home and household»');
+  assert.notEqual(en.categoryId, 'fees', '«and» з «Loans and fees»');
 });
 
 test('порожній і беззмістовний ввід', () => {
@@ -126,4 +129,29 @@ test('порожній і беззмістовний ввід', () => {
   assert.equal(r.categoryId, null);
   assert.equal(r.type, null);
   assert.equal(r.note, 'щось');
+});
+
+test('англійською: ті самі можливості', () => {
+  const r = p('coffee 85 mono #work yesterday');
+  assert.equal(r.amount, 8500);
+  assert.equal(r.categoryId, 'cafe');
+  assert.equal(r.accountId, 'mono');
+  assert.deepEqual(r.tags, ['work']);
+  assert.equal(r.date, '2026-12-02');
+  assert.equal(r.note, 'coffee');
+  const inc = p('+45000 salary');
+  assert.equal(inc.type, 'income');
+  assert.equal(inc.categoryId, 'salary');
+  assert.equal(p('taxi 5 dollars').accountId, 'usd');
+  assert.equal(p('cash 50 lunch').accountId, 'cash');
+  assert.equal(p('privat 300 food').accountId, 'pk', 'латиницею: «Приват кредитка»');
+  assert.equal(p('booking 3000').categoryId, null, 'travel немає в списку тестових категорій');
+  assert.equal(p('water 250').categoryId, 'util');
+  assert.equal(p('groceries 300').categoryId, 'food', 'англійська назва стандартної категорії');
+});
+
+test('власні назви категорій не перекладаються', () => {
+  const cats = [cat('mine', 'expense', 'Кавуся', 'cafe')];
+  assert.equal(parseQuick('кавуся 50', { accounts, categories: cats, today }).categoryId, 'mine');
+  assert.equal(parseQuick('coffee 50', { accounts, categories: cats, today }).categoryId, 'mine', 'ключові слова працюють за ключем');
 });

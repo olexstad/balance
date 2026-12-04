@@ -1,3 +1,5 @@
+import { t, locale } from './i18n.js';
+
 // Сховище і розрахунки. Усі суми — цілі числа в копійках / центах.
 
 export const CURRENCIES = { UAH: '₴', USD: '$', EUR: '€', PLN: 'zł', GBP: '£', CHF: 'CHF', CZK: 'Kč' };
@@ -6,36 +8,44 @@ export const sym = (c) => CURRENCIES[c] ?? c;
 const DEFAULT_RATES = { UAH: 1, USD: 41.8, EUR: 48.5, PLN: 11.4, GBP: 55.5, CHF: 52, CZK: 1.95 };
 
 export const ACCOUNT_TYPES = {
-  cash: { name: 'Готівка', icon: '💵' },
-  card: { name: 'Картка', icon: '💳' },
-  savings: { name: 'Накопичення', icon: '🏦' },
-  credit: { name: 'Кредитка', icon: '🧾' },
+  cash: { name: t('Готівка'), icon: '💵' },
+  card: { name: t('Картка'), icon: '💳' },
+  savings: { name: t('Накопичення'), icon: '🏦' },
+  credit: { name: t('Кредитка'), icon: '🧾' },
 };
 
+// [вид, іконка, назва, ключ]. Ключ постійний: за ним працюють переклад, швидке введення й імпорт.
+// Назва зберігається українською; поки її не змінили, показується мовою інтерфейсу.
 const DEFAULT_CATEGORIES = [
-  ['expense', '🛒', 'Продукти'],
-  ['expense', '🍽️', 'Кафе'],
-  ['expense', '🚕', 'Транспорт'],
-  ['expense', '🏠', 'Житло'],
-  ['expense', '💡', 'Комуналка'],
-  ['expense', '📱', "Зв'язок"],
-  ['expense', '💊', "Здоров'я"],
-  ['expense', '👕', 'Одяг'],
-  ['expense', '🎉', 'Розваги'],
-  ['expense', '🔁', 'Підписки'],
-  ['expense', '🎁', 'Подарунки'],
-  ['expense', '📚', 'Освіта'],
-  ['expense', '🧴', 'Дім і побут'],
-  ['expense', '🚗', 'Авто'],
-  ['expense', '✈️', 'Подорожі'],
+  ['expense', '🛒', 'Продукти', 'food'],
+  ['expense', '🍽️', 'Кафе', 'cafe'],
+  ['expense', '🚕', 'Транспорт', 'transport'],
+  ['expense', '🏠', 'Житло', 'housing'],
+  ['expense', '💡', 'Комуналка', 'utilities'],
+  ['expense', '📱', "Зв'язок", 'phone'],
+  ['expense', '💊', "Здоров'я", 'health'],
+  ['expense', '👕', 'Одяг', 'clothes'],
+  ['expense', '🎉', 'Розваги', 'fun'],
+  ['expense', '🔁', 'Підписки', 'subscriptions'],
+  ['expense', '🎁', 'Подарунки', 'gifts'],
+  ['expense', '📚', 'Освіта', 'education'],
+  ['expense', '🧴', 'Дім і побут', 'home'],
+  ['expense', '🚗', 'Авто', 'car'],
+  ['expense', '✈️', 'Подорожі', 'travel'],
   ['expense', '🏦', 'Кредити й комісії', 'fees'],
-  ['expense', '📦', 'Інше'],
-  ['income', '💼', 'Зарплата'],
-  ['income', '💻', 'Фріланс'],
-  ['income', '🎁', 'Подарунки'],
-  ['income', '📈', 'Кешбек і відсотки'],
-  ['income', '📦', 'Інше'],
+  ['expense', '📦', 'Інше', 'other'],
+  ['income', '💼', 'Зарплата', 'salary'],
+  ['income', '💻', 'Фріланс', 'freelance'],
+  ['income', '🎁', 'Подарунки', 'gifts-in'],
+  ['income', '📈', 'Кешбек і відсотки', 'cashback'],
+  ['income', '📦', 'Інше', 'other-in'],
 ];
+/** Ключ → стандартна (українська) назва. */
+export const DEFAULT_NAMES = Object.fromEntries(DEFAULT_CATEGORIES.map(([, , name, key]) => [key, name]));
+const defaultKey = (kind, name) => DEFAULT_CATEGORIES.find(([k, , n]) => k === kind && n === name)?.[3];
+
+/** Назва категорії мовою інтерфейсу: стандартна перекладається, власна — як є. */
+export const catName = (c) => (c ? (c.key && c.name === DEFAULT_NAMES[c.key] ? t(c.name) : c.name) : '');
 
 export const uid = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -88,13 +98,13 @@ export let state = null;
 
 function emptyState() {
   return {
-    version: 2,
+    version: 3,
     baseCurrency: 'UAH',
     rates: { ...DEFAULT_RATES },
     ratesDate: null,
     ratesFetched: null,
     accounts: [],
-    categories: DEFAULT_CATEGORIES.map(([kind, icon, name, role]) => ({ id: uid(), kind, icon, name, ...(role && { role }) })),
+    categories: DEFAULT_CATEGORIES.map(([kind, icon, name, key]) => ({ id: uid(), kind, icon, name, key, ...(key === 'fees' && { role: 'fees' }) })),
     txs: [],
     debts: [],
     recurring: [],
@@ -114,12 +124,17 @@ export function migrate(s) {
   if (s.version < 2) {
     // v2: кредити — комісії й відсотки потрапляють у витрати окремою категорією.
     if (!s.categories.some((c) => c.role === 'fees')) {
-      const cat = { id: uid(), kind: 'expense', icon: '🏦', name: 'Кредити й комісії', role: 'fees' };
+      const cat = { id: uid(), kind: 'expense', icon: '🏦', name: 'Кредити й комісії', role: 'fees', key: 'fees' };
       const i = s.categories.findIndex((c) => c.kind === 'expense' && c.name === 'Інше');
       if (i >= 0) s.categories.splice(i, 0, cat);
       else s.categories.push(cat);
     }
     s.version = 2;
+  }
+  if (s.version < 3) {
+    // v3: ключі стандартних категорій — за назвою, з якою їх створив застосунок.
+    for (const c of s.categories) c.key ??= c.role === 'fees' ? 'fees' : defaultKey(c.kind, c.name);
+    s.version = 3;
   }
   s.rates = { ...DEFAULT_RATES, ...(s.rates || {}), UAH: 1 };
   return s;
@@ -141,7 +156,7 @@ export const save = () => kvSet(KEY, state);
 
 export function validateImport(obj) {
   if (!obj || typeof obj !== 'object' || !Array.isArray(obj.accounts) || !Array.isArray(obj.txs)) {
-    throw new Error('це не схоже на резервну копію бюджету');
+    throw new Error(t('це не схоже на резервну копію бюджету'));
   }
   return migrate(obj);
 }
@@ -158,8 +173,8 @@ export async function resetAll() {
 
 /* ---------- Гроші ---------- */
 
-const nf0 = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 });
-const nf2 = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf0 = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+const nf2 = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function fmt(cents, cur, { sign = false } = {}) {
   const v = Math.round(cents || 0);
@@ -175,7 +190,10 @@ const TERM_RE = new RegExp(`([+-]?)(${NUM})`, 'g');
 
 /** "120+35,5" → 15550. Повертає NaN, якщо не розібрати. */
 export function parseAmount(input) {
-  const s = String(input ?? '')
+  let s = String(input ?? '');
+  // «1,234.50» — кома тут розділяє тисячі; інакше кома десяткова («12,5»).
+  if (s.includes('.') && s.includes(',')) s = s.replace(/,/g, '');
+  s = s
     .replace(/[\s  ]/g, '')
     .replace(/,/g, '.')
     .replace(/[−–]/g, '-');
@@ -206,9 +224,9 @@ export function convert(cents, from, to = state.baseCurrency) {
 /* ---------- Розрахунки ---------- */
 
 export function debtActionLabel(dir, action, kind) {
-  if (kind === 'loan') return action === 'increase' ? 'Кредит' : 'Платіж';
-  if (dir === 'lent') return action === 'increase' ? 'Дав у борг' : 'Мені повернули';
-  return action === 'increase' ? 'Взяв у борг' : 'Я повернув';
+  if (kind === 'loan') return action === 'increase' ? t('Кредит') : t('Платіж');
+  if (dir === 'lent') return action === 'increase' ? t('Дав у борг') : t('Мені повернули');
+  return action === 'increase' ? t('Взяв у борг') : t('Я повернув');
 }
 
 /** Чи виходять гроші з рахунку при цій борговій операції. */
@@ -341,7 +359,7 @@ export async function updateRates() {
   const res = await fetch('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json', { cache: 'no-store' });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const data = await res.json();
-  if (!Array.isArray(data) || !data.length) throw new Error('порожня відповідь');
+  if (!Array.isArray(data) || !data.length) throw new Error(t('порожня відповідь'));
   for (const x of data) if (x.cc && x.rate > 0) state.rates[x.cc] = x.rate;
   state.ratesDate = data[0].exchangedate ?? today();
   state.ratesFetched = today();
@@ -352,10 +370,11 @@ export function toCSV() {
   const accs = new Map(state.accounts.map((a) => [a.id, a]));
   const cats = new Map(state.categories.map((c) => [c.id, c]));
   const debts = new Map(state.debts.map((d) => [d.id, d]));
-  const TYPES = { expense: 'Витрата', income: 'Дохід', transfer: 'Переказ', adjust: 'Коригування' };
+  const TYPES = { expense: t('Витрата'), income: t('Дохід'), transfer: t('Переказ'), adjust: t('Коригування') };
   const num = (c) => (c / 100).toFixed(2).replace('.', ',');
   const curOf = currencyOf();
-  const rows = [['Дата', 'Тип', 'Сума', 'Валюта', 'Рахунок', 'На рахунок', 'Сума зарахування', 'Категорія', 'Теги', 'Коментар', 'Борг або кредит', 'Комісія']];
+  const header = ['Дата', 'Тип', 'Сума', 'Валюта', 'Рахунок', 'На рахунок', 'Сума зарахування', 'Категорія', 'Теги', 'Коментар', 'Борг або кредит', 'Комісія'];
+  const rows = [header.map((h) => t(h))];
   for (const t of [...state.txs].sort((a, b) => a.date.localeCompare(b.date))) {
     const a = accs.get(t.accountId);
     const to = accs.get(t.toAccountId);
@@ -365,7 +384,7 @@ export function toCSV() {
     rows.push([
       t.date, type, num(signed), curOf(t), a?.name ?? '', to?.name ?? '',
       t.type === 'transfer' ? num(t.toAmount ?? t.amount) : '',
-      cats.get(t.categoryId)?.name ?? '', (t.tags || []).join(' '), t.note || '', d?.person ?? '', t.fee ? num(t.fee) : '',
+      catName(cats.get(t.categoryId)), (t.tags || []).join(' '), t.note || '', d?.person ?? '', t.fee ? num(t.fee) : '',
     ]);
   }
   const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
@@ -375,7 +394,7 @@ export function toCSV() {
 
 /* ---------- Регулярні платежі ---------- */
 
-export const FREQS = { month: 'Щомісяця', week: 'Щотижня', year: 'Щороку' };
+export const FREQS = { month: t('Щомісяця'), week: t('Щотижня'), year: t('Щороку') };
 
 export function shiftDays(date, n) {
   const [y, m, d] = date.split('-').map(Number);
