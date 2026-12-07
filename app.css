@@ -462,3 +462,8 @@ select.mini { margin-top: 4px; padding: 5px 8px; font-size: 14px; border-radius:
 .mono-wait p { margin: 0; }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Встановлення */
+.install-hint { position: relative; display: flex; flex-direction: column; gap: 4px; padding-right: 40px; margin-bottom: 12px; }
+.install-hint > .icon-btn { position: absolute; top: 6px; right: 6px; }
+.share-ico { width: 18px; height: 18px; vertical-align: -3px; color: var(--accent); }

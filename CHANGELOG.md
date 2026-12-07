@@ -4,9 +4,13 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-07
+
 ### Added
 
 - README and this changelog.
+- On iPhone and iPad, a dismissible card on the overview explains how to add the app to the Home Screen. Safari never offers this itself, and data in a browser tab may be erased after a week without visits.
+- An “Install the app” button in Settings where the browser supports it (Chrome on Android), even after the system prompt was dismissed.
 
 ## [0.6.0] — 2026-12-04
 

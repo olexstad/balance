@@ -486,4 +486,13 @@ export default {
   'єПідтримка': 'eSupport',
   'Зроблено в Україні': 'Made in Ukraine',
   'Відновлення': 'Rebuilding',
+
+  // Встановлення
+  'Натисни «Поділитися» {icon}, потім «На початковий екран».': 'Tap “Share” {icon}, then “Add to Home Screen”.',
+  'Застосунок встановлено': 'App installed',
+  'Встанови на початковий екран': 'Add it to your Home Screen',
+  'У вкладці Safari дані можуть стертися, якщо тиждень не відкривати сайт. Встановленого застосунку це не стосується.':
+    'In a Safari tab, data may be erased if the site is not opened for a week. This does not apply to the installed app.',
+  'Встановити застосунок': 'Install the app',
+  'Щоб встановити застосунок:': 'To install the app:',
 };

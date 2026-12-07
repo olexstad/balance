@@ -275,10 +275,50 @@ function accChips(list, name, sel) {
 
 /* ---------- Екрани ---------- */
 
+/* ---------- Встановлення на телефон ---------- */
+
+const INSTALL_HINT_KEY = 'balance.installHintClosed';
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// iPadOS видає себе за Mac, тож відрізняємо його за сенсорним екраном.
+const isIOS = () => /iP(hone|od|ad)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const SHARE_ICON =
+  '<svg class="share-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M7 11H5.5v9.5h13V11H17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const iosInstallText = () => T('Натисни «Поділитися» {icon}, потім «На початковий екран».', { icon: SHARE_ICON });
+
+// Android/Chrome: системну пропозицію не ховаємо, але зберігаємо подію, щоб показати й свою кнопку.
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  installPrompt = e;
+  if (route() === 'settings' && !sheetOpen) render();
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  toast(T('Застосунок встановлено'));
+  render();
+});
+
+/** На iPhone браузер сам не пропонує встановлення, а дані у вкладці Safari можуть стертися — підказуємо. */
+function installHint() {
+  if (!isIOS() || isStandalone() || localStorage.getItem(INSTALL_HINT_KEY)) return '';
+  return `<div class="hint install-hint">
+    <button class="icon-btn flat sm" data-act="install-hint-close" aria-label="${T('Закрити')}">✕</button>
+    <b>📲 ${T('Встанови на початковий екран')}</b>
+    <span>${iosInstallText()}</span>
+    <span class="muted small">${T('У вкладці Safari дані можуть стертися, якщо тиждень не відкривати сайт. Встановленого застосунку це не стосується.')}</span>
+  </div>`;
+}
+
+function installRow() {
+  if (isStandalone()) return '';
+  if (installPrompt) return `<button class="btn block mt" data-act="install">📲 ${T('Встановити застосунок')}</button>`;
+  if (isIOS()) return `<p class="muted small mt">📲 ${T('Щоб встановити застосунок:')} ${iosInstallText()}</p>`;
+  return '';
+}
+
 function viewHome() {
   const s = S.state;
   if (!s.accounts.length) {
-    return `<div class="empty">
+    return `${installHint()}<div class="empty">
       <div class="empty-ico">👛</div>
       <h2>${T('Почнімо з рахунків')}</h2>
       <p class="muted">${T('Додай готівку, картки, накопичення — з поточними залишками.')}</p>
@@ -303,6 +343,7 @@ function viewHome() {
 
   const due = S.dueRecurring();
   return `
+    ${installHint()}
     ${backupHint}
     <section class="card hero">
       <div class="muted small">${T('Капітал')}</div>
@@ -740,6 +781,7 @@ function viewSettings() {
   return `
     <section class="card">
       <label class="field"><span class="label">${T('Мова')}${lang === 'en' ? '' : ' · Language'}</span>${langSwitch()}</label>
+      ${installRow()}
     </section>
     <section class="card">
       <h3>${T('Валюта')}</h3>
@@ -2333,6 +2375,17 @@ const ACTIONS = {
     render();
   },
   'new-debt': () => openDebtForm(),
+  install: async () => {
+    const p = installPrompt;
+    if (!p) return;
+    installPrompt = null;
+    await p.prompt();
+    render();
+  },
+  'install-hint-close': () => {
+    localStorage.setItem(INSTALL_HINT_KEY, '1');
+    render();
+  },
   'mono-connect': () => openMonoConnect(),
   'mono-links': () => openMonoLinks(),
   'mono-import': () => openMonoImport(),
