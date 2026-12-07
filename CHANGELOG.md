@@ -88,7 +88,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - JSON backup and restore with a reminder when the last backup is old, and CSV export of transactions.
 - Light and dark theme, and a home screen shortcut for a new transaction.
 
-[Unreleased]: https://github.com/olexstad/balance/compare/7372b30...HEAD
+[Unreleased]: https://github.com/olexstad/balance/compare/b05a7da...HEAD
+[0.7.0]: https://github.com/olexstad/balance/compare/7372b30...b05a7da
 [0.6.0]: https://github.com/olexstad/balance/commit/7372b30
 [0.5.0]: https://github.com/olexstad/balance/commit/5b9ceec
 [0.4.0]: https://github.com/olexstad/balance/commit/8d72706
