@@ -27,7 +27,7 @@ The interface is in Ukrainian (default) and English; switch in **Settings → La
 - **Monthly limits** per category, with a pace marker that warns when spending runs ahead of the month.
 - **Reports** — month by month: expenses by category and tag, income, the last six months.
 - **Monobank import** — connect a personal [Monobank API](https://api.monobank.ua/) token and load statements from cards and jars. Categories are guessed from your history, the merchant code (MCC) and keywords. Transfers between your own cards, cash withdrawals and loan payments are recognised. Before anything is saved you see a review list, where transactions that look like ones you already entered by hand are unticked.
-- **Backup** — export everything to a JSON file and restore it, or export transactions to CSV.
+- **Backup** — share a backup file to Google Drive, Telegram or email in one tap, with a weekly reminder. The app also keeps snapshots on the phone: one a day and one before every risky action, so a mistake can be undone. Transactions can be exported to CSV.
 
 ## Privacy
 
@@ -36,7 +36,7 @@ All data is stored in the browser’s IndexedDB on your device. The app talks to
 - fetch exchange rates from the National Bank of Ukraine, and
 - download statements from `api.monobank.ua`, only if you connect Monobank.
 
-The Monobank token stays on the device and is not included in backups. It is read-only: it cannot move money. Because nothing is synced, **make a backup** (Settings → Data) if you change phones or clear the browser.
+The Monobank token stays on the device and is not included in backups. It is read-only: it cannot move money. Because nothing is synced, **save a backup** to Google Drive or elsewhere (Settings → Data). Snapshots on the phone help undo mistakes, but they are lost together with the phone.
 
 ## Install on a phone
 

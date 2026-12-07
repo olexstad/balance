@@ -4,6 +4,17 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-07
+
+### Added
+
+- “Share a backup” sends the backup file through the phone’s share menu, to Google Drive, Telegram or email. Where Chrome refuses a JSON file, the same content is shared as `.txt`, and restore accepts both.
+- Snapshots on this phone: the app keeps the state of the data once a day and before risky actions (restoring a backup, deleting data, a Monobank import, going back to a snapshot). Any of them can be restored from Settings → Data. The 7 latest daily and 5 latest other snapshots are kept.
+
+### Changed
+
+- The backup reminder on the overview now appears weekly instead of monthly, with a button that saves the backup straight away.
+
 ## [0.7.0] — 2026-12-07
 
 ### Added

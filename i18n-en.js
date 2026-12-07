@@ -184,8 +184,6 @@ export default {
   'сума?': 'amount?',
 
   // Головна, ліміти
-  'Дані зберігаються лише на цьому телефоні. Давно не було резервної копії.': 'Data is stored only on this phone. There has been no backup for a while.',
-  'Зберегти зараз': 'Back up now',
   'Мені винні': 'Owed to me',
   'Я винен': 'I owe',
   '+ Додати': '+ Add',
@@ -368,8 +366,6 @@ export default {
   'Категорії витрат': 'Expense categories',
   'Категорії доходів': 'Income categories',
   'Дані': 'Data',
-  'Усе зберігається лише на цьому пристрої. Роби резервну копію хоча б раз на місяць.':
-    'Everything is stored only on this device. Make a backup at least once a month.',
   'Остання: {date}.': 'Last one: {date}.',
   'Копій ще не було.': 'No backups yet.',
   'Зберегти резервну копію': 'Save a backup',
@@ -495,4 +491,33 @@ export default {
     'In a Safari tab, data may be erased if the site is not opened for a week. This does not apply to the installed app.',
   'Встановити застосунок': 'Install the app',
   'Щоб встановити застосунок:': 'To install the app:',
+
+  // Резервна копія і знімки
+  'Резервна копія бюджету': 'Budget backup',
+  'Не вдалося поділитися: {err}': 'Could not share: {err}',
+  'Копію збережено': 'Backup saved',
+  'Остання копія — {n} день тому.|Остання копія — {n} дні тому.|Остання копія — {n} днів тому.': 'Last backup was {n} day ago.|Last backup was {n} days ago.',
+  'Копії ще не було.': 'No backup yet.',
+  'Дані зберігаються лише на цьому телефоні.': 'Data is stored only on this phone.',
+  'Зберегти в Google Drive': 'Save to Google Drive',
+  'Зберегти копію': 'Save a backup',
+  'Усе зберігається лише на цьому пристрої. Зберігай копію в Google Drive хоча б раз на тиждень.':
+    'Everything is stored only on this device. Save a backup to Google Drive at least once a week.',
+  'Поділитися копією': 'Share a backup',
+  'Google Drive, Telegram, пошта…': 'Google Drive, Telegram, email…',
+  'Завантажити файл копії': 'Download the backup file',
+  'Знімки на телефоні': 'Snapshots on this phone',
+  'Щоденний': 'Daily',
+  'Перед відновленням з копії': 'Before restoring a backup',
+  'Перед видаленням даних': 'Before deleting data',
+  'Перед імпортом з Монобанку': 'Before a Monobank import',
+  'Перед поверненням до знімка': 'Before going back to a snapshot',
+  'Застосунок сам зберігає стан даних раз на день і перед ризикованими діями: імпортом, відновленням, видаленням. Це рятує від власних помилок, але не від втрати телефона — для цього потрібна копія в Google Drive.':
+    'The app saves the state of your data once a day and before risky actions: import, restore, delete. This protects against your own mistakes, but not against losing the phone — for that you need a backup in Google Drive.',
+  'Повернути': 'Restore',
+  'Знімків ще немає: вони з’являються, коли в бюджеті є дані.': 'No snapshots yet: they appear once the budget has data.',
+  'Повернути дані до стану на {date}? Поточний стан теж збережеться знімком, тож це можна буде скасувати.':
+    'Restore the data as of {date}? The current state is saved as a snapshot too, so this can be undone.',
+  'Дані повернуто до {date}': 'Data restored to {date}',
+  'Знімок не знайдено': 'Snapshot not found',
 };

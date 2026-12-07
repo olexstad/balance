@@ -92,6 +92,16 @@ async function kvSet(key, value) {
   });
 }
 
+async function kvDel(key) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 /* ---------- Стан ---------- */
 
 export let state = null;
@@ -162,12 +172,64 @@ export function validateImport(obj) {
 }
 
 export async function replaceState(obj) {
-  state = validateImport(obj);
+  const next = validateImport(obj);
+  await snapshot('restore');
+  state = next;
   await save();
 }
 
 export async function resetAll() {
+  await snapshot('wipe');
   state = emptyState();
+  await save();
+}
+
+/* ---------- Знімки на пристрої ---------- */
+// Копії стану в тій самій базі: щоденна (стан на початок дня) і перед ризикованими діями.
+// Від втрати телефона не рятують, зате дають відкотити власну помилку.
+
+const SNAP_INDEX = 'snaps';
+const SNAP_KEEP = { daily: 7, event: 5 };
+
+/** Які знімки лишити: 7 щоденних і 5 подієвих, найновіші. Список — від нових до старих. */
+export function pruneSnapshots(list) {
+  const keep = [];
+  const drop = [];
+  const n = { daily: 0, event: 0 };
+  for (const x of list) {
+    const kind = x.reason === 'daily' ? 'daily' : 'event';
+    (n[kind]++ < SNAP_KEEP[kind] ? keep : drop).push(x);
+  }
+  return { keep, drop };
+}
+
+export const listSnapshots = async () => (await kvGet(SNAP_INDEX)) || [];
+
+/** Знімок поточного стану. Щоденний — не більше одного за день. Порожній стан не зберігається. */
+export async function snapshot(reason = 'daily', now = Date.now()) {
+  if (!state || (!state.accounts.length && !state.txs.length)) return null;
+  try {
+    const list = await listSnapshots();
+    const day = isoDate(new Date(now));
+    if (reason === 'daily' && list.some((x) => x.reason === 'daily' && x.day === day)) return null;
+    const meta = { id: `${now}-${reason}`, at: now, day, reason, txs: state.txs.length, accounts: state.accounts.length };
+    await kvSet(`snap:${meta.id}`, state);
+    const { keep, drop } = pruneSnapshots([meta, ...list]);
+    for (const x of drop) await kvDel(`snap:${x.id}`);
+    await kvSet(SNAP_INDEX, keep);
+    return meta;
+  } catch (e) {
+    console.warn('snapshot', e); // знімок — страховка, а не причина зупиняти дію
+    return null;
+  }
+}
+
+/** Повертає дані до знімка; поточний стан перед цим теж зберігається знімком, тож крок можна скасувати. */
+export async function restoreSnapshot(id) {
+  const data = await kvGet(`snap:${id}`);
+  if (!data) throw new Error(t('Знімок не знайдено'));
+  await snapshot('rollback');
+  state = migrate(data);
   await save();
 }
 

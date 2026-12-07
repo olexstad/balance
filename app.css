@@ -467,3 +467,8 @@ select.mini { margin-top: 4px; padding: 5px 8px; font-size: 14px; border-radius:
 .install-hint { position: relative; display: flex; flex-direction: column; gap: 4px; padding-right: 40px; margin-bottom: 12px; }
 .install-hint > .icon-btn { position: absolute; top: 6px; right: 6px; }
 .share-ico { width: 18px; height: 18px; vertical-align: -3px; color: var(--accent); }
+
+/* Резервна копія */
+.btn small { display: block; font-size: 12.5px; font-weight: 500; opacity: 0.8; margin-top: 2px; }
+.backup-hint { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.backup-hint > span { flex: 1; }

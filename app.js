@@ -113,6 +113,38 @@ function invalid(input, msg) {
   if (msg) toast(msg);
 }
 
+/* ---------- Резервна копія ---------- */
+
+/**
+ * Файл копії для меню «Поділитися». Chrome на Android ділиться не будь-якими файлами (JSON може не пройти),
+ * тож за потреби той самий вміст іде як .txt — відновлення приймає обидва.
+ */
+function backupFile(text) {
+  const name = `budget-${S.today()}`;
+  if (!navigator.canShare) return null;
+  return [new File([text], `${name}.json`, { type: 'application/json' }), new File([text], `${name}.txt`, { type: 'text/plain' })].find(
+    (f) => navigator.canShare({ files: [f] }),
+  );
+}
+const canShareBackup = () => !!backupFile('{}');
+
+async function saveBackup() {
+  const text = JSON.stringify(S.state);
+  const file = backupFile(text);
+  if (!file) {
+    download(`budget-${S.today()}.json`, text, 'application/json');
+  } else {
+    try {
+      await navigator.share({ files: [file], title: T('Резервна копія бюджету') });
+    } catch (e) {
+      if (e.name !== 'AbortError') toast(T('Не вдалося поділитися: {err}', { err: e.message }));
+      return;
+    }
+  }
+  await commit((st) => (st.lastBackup = S.today()));
+  toast(T('Копію збережено'));
+}
+
 function download(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
@@ -336,9 +368,13 @@ function viewHome() {
   const top = [...st.byCat].sort((a, b) => b[1] - a[1]).slice(0, 4);
   const daysSinceBackup = s.lastBackup ? (Date.now() - parseDate(s.lastBackup)) / 864e5 : Infinity;
   const backupHint =
-    s.txs.length >= 20 && daysSinceBackup > 30
-      ? `<div class="hint">💾 ${T('Дані зберігаються лише на цьому телефоні. Давно не було резервної копії.')}
-         <button class="link" data-act="export-json">${T('Зберегти зараз')}</button></div>`
+    s.txs.length >= 5 && daysSinceBackup >= 7
+      ? `<div class="hint backup-hint"><span>💾 ${
+          s.lastBackup
+            ? tp(Math.floor(daysSinceBackup), 'Остання копія — {n} день тому.|Остання копія — {n} дні тому.|Остання копія — {n} днів тому.')
+            : T('Копії ще не було.')
+        } ${T('Дані зберігаються лише на цьому телефоні.')}</span>
+         <button class="btn sm" data-act="backup">${canShareBackup() ? T('Зберегти в Google Drive') : T('Зберегти копію')}</button></div>`
       : '';
 
   const due = S.dueRecurring();
@@ -818,11 +854,17 @@ function viewSettings() {
     </section>
     <section class="card">
       <h3>${T('Дані')}</h3>
-      <p class="muted small">${T('Усе зберігається лише на цьому пристрої. Роби резервну копію хоча б раз на місяць.')}
+      <p class="muted small">${T('Усе зберігається лише на цьому пристрої. Зберігай копію в Google Drive хоча б раз на тиждень.')}
         ${s.lastBackup ? T('Остання: {date}.', { date: fmtDate(s.lastBackup) }) : T('Копій ще не було.')}</p>
       <div class="btn-col">
-        <button class="btn" data-act="export-json">💾 ${T('Зберегти резервну копію')}</button>
+        ${
+          canShareBackup()
+            ? `<button class="btn primary" data-act="backup">📤 ${T('Поділитися копією')}<small>${T('Google Drive, Telegram, пошта…')}</small></button>
+               <button class="btn" data-act="export-json">💾 ${T('Завантажити файл копії')}</button>`
+            : `<button class="btn" data-act="export-json">💾 ${T('Зберегти резервну копію')}</button>`
+        }
         <button class="btn" data-act="import-json">📂 ${T('Відновити з копії')}</button>
+        <button class="btn" data-act="snapshots">🕘 ${T('Знімки на телефоні')}</button>
         <button class="btn" data-act="export-csv">📄 ${T('Експорт операцій у CSV')}</button>
         <button class="btn danger" data-act="wipe">${T('Видалити всі дані')}</button>
       </div>
@@ -2231,6 +2273,7 @@ function openMonoReview(rows, ctx) {
   const m = maps();
   const finish = async () => {
     const fresh = new Set(s.accounts.filter((a) => a.monoFresh).map((a) => a.id));
+    if (rows.some((r) => r.selected)) await S.snapshot('import');
     await commit((st) => M.applyImport(st, rows, { uid: S.uid, ...ctx }));
     const added = rows.filter((r) => r.selected).length;
     // Звірка з банком — для рахунків, що вже були в бюджеті.
@@ -2339,6 +2382,51 @@ function openMonoReview(rows, ctx) {
   );
 }
 
+/* ---------- Знімки на телефоні ---------- */
+
+const SNAP_REASONS = {
+  daily: 'Щоденний',
+  restore: 'Перед відновленням з копії',
+  wipe: 'Перед видаленням даних',
+  import: 'Перед імпортом з Монобанку',
+  rollback: 'Перед поверненням до знімка',
+};
+const timeFmt = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
+
+async function openSnapshots() {
+  const list = await S.listSnapshots();
+  openSheet(
+    T('Знімки на телефоні'),
+    `<p class="muted small">${T('Застосунок сам зберігає стан даних раз на день і перед ризикованими діями: імпортом, відновленням, видаленням. Це рятує від власних помилок, але не від втрати телефона — для цього потрібна копія в Google Drive.')}</p>
+    <div class="list">${
+      list
+        .map(
+          (x) => `<div class="row static"><span class="grow">
+            <span class="title">${esc(fmtDate(x.day))} · ${timeFmt.format(new Date(x.at))}</span>
+            <span class="sub">${esc([T(SNAP_REASONS[x.reason] || x.reason), tp(x.txs, '{n} операція|{n} операції|{n} операцій')].join(' · '))}</span></span>
+            <button class="btn sm" data-snap="${esc(x.id)}">${T('Повернути')}</button></div>`,
+        )
+        .join('') || `<p class="muted small center">${T('Знімків ще немає: вони з’являються, коли в бюджеті є дані.')}</p>`
+    }</div>`,
+    (el) =>
+      el.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-snap]');
+        if (!b) return;
+        const x = list.find((y) => y.id === b.dataset.snap);
+        const when = `${fmtDate(x.day)}, ${timeFmt.format(new Date(x.at))}`;
+        if (!confirm(T('Повернути дані до стану на {date}? Поточний стан теж збережеться знімком, тож це можна буде скасувати.', { date: when }))) return;
+        try {
+          await S.restoreSnapshot(x.id);
+        } catch (err) {
+          return toast(T('Помилка: {err}', { err: err.message }));
+        }
+        closeSheet();
+        render();
+        toast(T('Дані повернуто до {date}', { date: when }));
+      }),
+  );
+}
+
 /* ---------- Дії ---------- */
 
 const findTx = (id) => S.state.txs.find((x) => x.id === id);
@@ -2425,6 +2513,8 @@ const ACTIONS = {
       toast(T('Не вдалося отримати курси: {err}', { err: e.message }));
     }
   },
+  backup: () => saveBackup(),
+  snapshots: () => openSnapshots(),
   'export-json': () => {
     download(`budget-${S.today()}.json`, JSON.stringify(S.state), 'application/json');
     commit((st) => (st.lastBackup = S.today()));
@@ -2433,7 +2523,7 @@ const ACTIONS = {
   'import-json': () => {
     const inp = document.createElement('input');
     inp.type = 'file';
-    inp.accept = 'application/json,.json';
+    inp.accept = 'application/json,.json,text/plain,.txt';
     inp.onchange = async () => {
       const file = inp.files[0];
       if (!file) return;
@@ -2499,6 +2589,9 @@ async function init() {
   document.documentElement.lang = lang;
   document.title = T('Бюджет');
   await S.load();
+  S.snapshot('daily'); // стан на початок дня, у фоні
+  // Застосунок на телефоні може тижнями жити у фоні — щоденний знімок робимо й при поверненні до нього.
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && S.snapshot('daily'));
   // Ярлик «Нова операція» з домашнього екрана відкриває застосунок з #add.
   const quickAdd = location.hash === '#add';
   if (quickAdd) history.replaceState(null, '', '#home');

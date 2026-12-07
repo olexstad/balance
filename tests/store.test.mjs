@@ -157,3 +157,13 @@ test('ліміти: витрачено, залишок, темп, перевищ
 
   assert.equal(S.avgSpend(3, s, '2026-12-11').get('food'), 300000);
 });
+
+test('знімки: лишаються 7 щоденних і 5 подієвих, найновіші', () => {
+  const list = [
+    ...Array.from({ length: 9 }, (_, i) => ({ id: `d${i}`, reason: 'daily' })),
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `e${i}`, reason: i % 2 ? 'import' : 'restore' })),
+  ];
+  const { keep, drop } = S.pruneSnapshots(list);
+  assert.deepEqual(keep.map((x) => x.id), ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'e0', 'e1', 'e2', 'e3', 'e4']);
+  assert.deepEqual(drop.map((x) => x.id), ['d7', 'd8', 'e5']);
+});
